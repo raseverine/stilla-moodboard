@@ -3,6 +3,8 @@ import { nanoid } from 'nanoid';
 import type { Board, Item, PhotoItem } from './types';
 import { imageSize, imageUrl, putImage, deleteImage } from './store';
 import { extractPalette } from './colors';
+import { online } from './store';
+import SharePanel from './SharePanel';
 
 const WORLD_W = 5000;
 const WORLD_H = 4000;
@@ -16,6 +18,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [busy, setBusy] = useState(false);
+  const [sharing, setSharing] = useState(false);
 
   // Always work on the latest board, even inside pointer handlers.
   const boardRef = useRef(board);
@@ -61,13 +64,15 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
     let z = topZ();
     for (const [i, f] of imgs.entries()) {
       const { w, h } = await imageSize(f);
-      const blobId = await putImage(f);
+      let blobId: string;
+      try { blobId = await putImage(f); } catch (e) { alert('Import impossible : ' + (e as Error).message); continue; }
       const scale = Math.min(1, 360 / Math.max(w, h));
       added.push({ id: nanoid(10), type: 'photo', blobId, x: at.x + i * 30, y: at.y + i * 30, w: Math.round(w * scale), h: Math.round(h * scale), z: z++ });
     }
+    setBusy(false);
+    if (!added.length) return;
     setItems((items) => [...items, ...added]);
     setSelected(added[added.length - 1].id);
-    setBusy(false);
   };
 
   const addNote = () => {
@@ -176,6 +181,8 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
           <span>{Math.round(zoom * 100)} %</span>
           <button onClick={() => changeZoom(1)} aria-label="Zoomer">+</button>
           <button onClick={() => { if (confirm('Supprimer ce board et ses photos ?')) onDelete(); }}>Supprimer</button>
+          <button onClick={() => setSharing(!sharing)} disabled={!online}
+            title={online ? '' : 'Le partage demande la version en ligne'}>Partager</button>
         </span>
       </header>
       <div className="toolbar" role="toolbar" aria-label="Ajouter sur la toile">
@@ -187,6 +194,8 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
         <input ref={fileInput} type="file" accept="image/*" multiple hidden
           onChange={(e) => { const c = viewCenter(); addPhotos(Array.from(e.target.files ?? []), { x: c.x - 180, y: c.y - 120 }); e.target.value = ''; }} />
       </div>
+      <div style={{ position: 'relative', flex: 1, display: 'flex', minHeight: 0 }}>
+      {sharing && <SharePanel board={board} onChange={onChange} onClose={() => setSharing(false)} />}
       <div ref={stage} className="stage"
         onPointerDown={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('world')) setSelected(null); }}
         onDragOver={(e) => e.preventDefault()}
@@ -243,6 +252,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
             ))}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

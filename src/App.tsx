@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { loadBoards, saveBoards, newBoard, deleteImage } from './store';
+import type { Session } from '@supabase/supabase-js';
+import { loadBoards, saveBoard, deleteBoard, newBoard, deleteImage, online } from './store';
+import { supabase } from './supabase';
 import type { Board } from './types';
 import BoardList from './BoardList';
 import BoardView from './BoardView';
+import SharedView from './SharedView';
+import Login from './Login';
 
 function useHash() {
   const [hash, setHash] = useState(location.hash);
@@ -15,41 +19,97 @@ function useHash() {
 }
 
 export default function App() {
-  const [boards, setBoards] = useState<Board[] | null>(null);
   const hash = useHash();
-  const saveTimer = useRef<number | undefined>(undefined);
-  const [saved, setSaved] = useState(true);
+  const shared = hash.match(/^#\/s\/([\w-]+)/);
+  // A client opening a share link never needs an account.
+  if (shared) return <SharedView token={shared[1]} />;
+  return online ? <AuthGate /> : <Studio />;
+}
 
-  useEffect(() => { loadBoards().then(setBoards); }, []);
-
-  // Save shortly after each change.
+function AuthGate() {
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
   useEffect(() => {
-    if (!boards) return;
-    setSaved(false);
-    clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => saveBoards(boards).then(() => setSaved(true)), 300);
-  }, [boards]);
+    supabase!.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data } = supabase!.auth.onAuthStateChange((_e, s) => setSession(s));
+    return () => data.subscription.unsubscribe();
+  }, []);
+  if (session === undefined) return <div className="page"><p className="label">Chargement…</p></div>;
+  if (!session) return <Login />;
+  return <Studio key={session.user.id} />;
+}
 
-  if (!boards) return <div className="page"><p className="label">Chargement…</p></div>;
+function Studio() {
+  const [boards, setBoards] = useState<Board[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(true);
+  const hash = useHash();
+  const dirty = useRef(new Set<string>());
+  const timer = useRef<number | undefined>(undefined);
+  const latest = useRef<Board[]>([]);
+
+  useEffect(() => { loadBoards().then(setBoards).catch((e) => setError(e.message)); }, []);
+
+  const flush = async () => {
+    const ids = [...dirty.current];
+    dirty.current.clear();
+    try {
+      for (const id of ids) {
+        const b = latest.current.find((x) => x.id === id);
+        if (b) await saveBoard(b, latest.current);
+      }
+      setSaved(dirty.current.size === 0);
+      setError(null);
+    } catch (e) {
+      ids.forEach((id) => dirty.current.add(id));
+      setError('Enregistrement impossible : ' + (e as Error).message);
+    }
+  };
+
+  const commit = (next: Board[], changedId?: string) => {
+    latest.current = next;
+    setBoards(next);
+    if (changedId) {
+      dirty.current.add(changedId);
+      setSaved(false);
+      clearTimeout(timer.current);
+      timer.current = window.setTimeout(flush, 400);
+    }
+  };
+
+  if (!boards) return <div className="page"><p className="label">{error ?? 'Chargement…'}</p></div>;
+  latest.current = boards;
 
   const create = () => {
     const b = newBoard();
-    setBoards([b, ...boards]);
+    commit([b, ...boards], b.id);
     location.hash = '#/b/' + b.id;
   };
 
-  const update = (b: Board) =>
-    setBoards((all) => all!.map((x) => (x.id === b.id ? { ...b, updatedAt: Date.now() } : x)));
+  const update = (b: Board) => {
+    const nb = { ...b, updatedAt: Date.now() };
+    commit(latest.current.map((x) => (x.id === b.id ? nb : x)), b.id);
+  };
 
-  const remove = (id: string) => {
+  const remove = async (id: string) => {
     const b = boards.find((x) => x.id === id);
-    b?.items.forEach((it) => it.type === 'photo' && deleteImage(it.blobId));
-    setBoards(boards.filter((x) => x.id !== id));
+    const rest = boards.filter((x) => x.id !== id);
+    dirty.current.delete(id);
+    commit(rest);
     location.hash = '#/';
+    try {
+      await deleteBoard(id, rest);
+      b?.items.forEach((it) => it.type === 'photo' && deleteImage(it.blobId));
+    } catch (e) { setError((e as Error).message); }
   };
 
   const m = hash.match(/^#\/b\/([\w-]+)/);
   const current = m && boards.find((b) => b.id === m[1]);
-  if (current) return <BoardView board={current} onChange={update} onDelete={() => remove(current.id)} saved={saved} />;
-  return <BoardList boards={boards} onCreate={create} />;
+  return (
+    <>
+      {error && <p className="error label" role="alert">{error}</p>}
+      {current
+        ? <BoardView board={current} onChange={update} onDelete={() => remove(current.id)} saved={saved} />
+        : <BoardList boards={boards} onCreate={create} />}
+    </>
+  );
 }

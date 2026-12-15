@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Board } from './types';
-import { imageUrl } from './store';
+import { imageUrl, online } from './store';
+import { supabase } from './supabase';
 
 const fmt = (t: number) => {
   const d = new Date(t);
@@ -13,7 +14,7 @@ export default function BoardList({ boards, onCreate }: { boards: Board[]; onCre
     <div className="page">
       <header className="bar label">
         <span>Stilla · Studio</span>
-        <span>Boards</span>
+        <span>Boards{online && <> · <button className="label" onClick={() => supabase!.auth.signOut()}>Déconnexion</button></>}</span>
         <span>{today} · {String(boards.length).padStart(2, '0')} boards</span>
         <button className="end" onClick={onCreate}>+ Nouveau board</button>
       </header>
@@ -27,6 +28,7 @@ export default function BoardList({ boards, onCreate }: { boards: Board[]; onCre
               <span>{b.items.length} éléments</span>
             </span>
             <span className="choice">{b.name}</span>
+            <span className="label">{b.shareToken ? (b.approvedAt ? 'Partagé · Approuvé' : 'Partagé') : 'Privé'}</span>
           </a>
         ))}
         <button className="thumb-new choice" onClick={onCreate}>+ Nouveau board</button>
