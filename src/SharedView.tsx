@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Item, SharedBoard } from './types';
+import { contentCount, shapesOf } from './types';
+import Links from './Links';
 import { loadShared, sharedApprove, sharedComment, imageUrl } from './store';
 
 /** What a client sees from a share link: the board, read-only, with comments and approval. */
@@ -41,7 +43,7 @@ export default function SharedView({ token }: { token: string }) {
       <header className="bar label">
         <span>Board partagé</span>
         <span>{board.name}</span>
-        <span>{board.items.length} éléments</span>
+        <span>{contentCount(board.items)} éléments</span>
         <span className="end">{board.approved_at ? 'Approuvé · ' + fmt(board.approved_at) : canComment ? 'En attente d’approbation' : 'Lecture seule'}</span>
       </header>
       <h1 className="title">{board.name}</h1>
@@ -91,16 +93,18 @@ function StaticBoard({ items }: { items: Item[] }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  if (!items.length) return <div ref={box} className="body dim2">Ce board est encore vide.</div>;
-  const minX = Math.min(...items.map((i) => i.x)), minY = Math.min(...items.map((i) => i.y));
-  const maxX = Math.max(...items.map((i) => i.x + i.w)), maxY = Math.max(...items.map((i) => i.y + i.h + (i.type === 'photo' ? 0 : 40)));
+  const shapes = shapesOf(items);
+  if (!shapes.length) return <div ref={box} className="body dim2">Ce board est encore vide.</div>;
+  const minX = Math.min(...shapes.map((i) => i.x)), minY = Math.min(...shapes.map((i) => i.y));
+  const maxX = Math.max(...shapes.map((i) => i.x + i.w)), maxY = Math.max(...shapes.map((i) => i.y + i.h));
   const scale = Math.min(1, width / (maxX - minX));
   return (
     <div ref={box} className="static-board" style={{ height: (maxY - minY) * scale }}>
       <div style={{ transform: `scale(${scale})`, transformOrigin: '0 0', position: 'relative' }}>
-        {[...items].sort((a, b) => a.z - b.z).map((it) => (
+        {[...shapes].sort((a, b) => (a.type === 'section' ? 0 : 1) - (b.type === 'section' ? 0 : 1) || a.z - b.z).map((it) => (
           <div key={it.id} className={'item item-' + it.type}
-            style={{ left: it.x - minX, top: it.y - minY, width: it.w, height: it.type === 'photo' ? it.h : undefined, minHeight: it.type === 'photo' ? undefined : it.h, cursor: 'default' }}>
+            style={{ left: it.x - minX, top: it.y - minY, width: it.w, height: it.h, cursor: 'default' }}>
+            {it.type === 'section' && <span className="section-title label">{it.title}</span>}
             {it.type === 'photo' && <StaticPhoto id={it.blobId} />}
             {it.type === 'note' && <><div className="label grip">Note</div><p className="body note-text">{it.text}</p></>}
             {it.type === 'palette' && (
@@ -113,6 +117,7 @@ function StaticBoard({ items }: { items: Item[] }) {
             )}
           </div>
         ))}
+        <Links items={items} width={maxX - minX} height={maxY - minY} offset={{ x: minX, y: minY }} />
       </div>
     </div>
   );

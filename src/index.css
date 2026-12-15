@@ -87,3 +87,14 @@ input, textarea { font: inherit; color: inherit; background: transparent; border
 .comment-form > button { min-height: 54px; }
 .approve { margin-top: 40px; width: 100%; min-height: 64px; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); font-size: 27px; line-height: 30px; text-align: left; }
 @media (max-width: 900px) { .client-grid { grid-template-columns: 1fr; } .span3 { grid-column: auto; } .comment { grid-template-columns: 1fr; gap: 6px; } }
+
+/* Sections and links */
+.item-section { border: 1px solid var(--line); background: rgba(228, 229, 232, 0.35); cursor: grab; }
+.item-section.sel { outline-offset: 0; }
+.section-title { position: absolute; left: 0; top: -22px; padding: 0; background: transparent; cursor: text; max-width: 100%; }
+.static-board .section-title { cursor: default; }
+.link-start { outline: 2px solid var(--ink); outline-offset: 3px; }
+.toolbar.linking ~ div .item { cursor: crosshair; }
+.toolbar button[aria-pressed='true'] { text-decoration: underline; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px 40px; }
+.item-note, .item-palette { overflow: hidden; }

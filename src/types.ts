@@ -2,7 +2,18 @@ export type Base = { id: string; x: number; y: number; w: number; h: number; z: 
 export type PhotoItem = Base & { type: 'photo'; blobId: string };
 export type NoteItem = Base & { type: 'note'; text: string };
 export type PaletteItem = Base & { type: 'palette'; label: string; colors: string[] };
-export type Item = PhotoItem | NoteItem | PaletteItem;
+/** A titled frame. Moving it moves everything that sits fully inside it. */
+export type SectionItem = Base & { type: 'section'; title: string };
+/** Everything placed on the canvas. */
+export type Shape = PhotoItem | NoteItem | PaletteItem | SectionItem;
+/** An arrow from one shape to another. It has no position of its own. */
+export type LinkItem = { id: string; type: 'link'; from: string; to: string };
+export type Item = Shape | LinkItem;
+
+export const isShape = (i: Item): i is Shape => i.type !== 'link';
+export const shapesOf = (items: Item[]): Shape[] => items.filter(isShape);
+/** What a person would count as "elements" (frames and arrows aside). */
+export const contentCount = (items: Item[]) => items.filter((i) => i.type !== 'link' && i.type !== 'section').length;
 
 export type Board = {
   id: string;
