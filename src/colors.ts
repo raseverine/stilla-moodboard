@@ -45,11 +45,23 @@ function dist(a: number[], b: number[]) { return Math.hypot(a[0] - b[0], a[1] - 
 function lum([r, g, b]: number[]) { return 0.2126 * r + 0.7152 * g + 0.0722 * b; }
 function toHex(c: number[]) { return '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('').toUpperCase(); }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = src;
-  });
+/**
+ * Loads the image through fetch() first: a photo served from another origin (online
+ * storage) would otherwise "taint" the canvas, and the browser would refuse to let us
+ * read its pixels.
+ */
+async function loadImage(src: string): Promise<HTMLImageElement> {
+  const res = await fetch(src, { mode: 'cors', cache: 'no-store' });
+  if (!res.ok) throw new Error('Photo introuvable (' + res.status + ')');
+  const url = URL.createObjectURL(await res.blob());
+  try {
+    return await new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Photo illisible'));
+      img.src = url;
+    });
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
 }

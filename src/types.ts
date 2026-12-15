@@ -10,4 +10,10 @@ export type Board = {
   createdAt: number;
   updatedAt: number;
   items: Item[];
+  shareToken?: string | null;
+  shareMode?: 'read' | 'comment';
+  approvedAt?: string | null;
 };
+
+export type Comment = { id: number; author: string; from_owner: boolean; body: string; created_at: string };
+export type SharedBoard = { id: string; name: string; items: Item[]; share_mode: 'read' | 'comment'; approved_at: string | null; comments: Comment[] };

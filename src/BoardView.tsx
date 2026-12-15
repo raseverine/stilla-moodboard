@@ -3,6 +3,8 @@ import { nanoid } from 'nanoid';
 import type { Board, Item, PhotoItem } from './types';
 import { imageSize, imageUrl, putImage, deleteImage } from './store';
 import { extractPalette } from './colors';
+import { online } from './store';
+import SharePanel from './SharePanel';
 
 const WORLD_W = 5000;
 const WORLD_H = 4000;
@@ -16,6 +18,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [busy, setBusy] = useState(false);
+  const [sharing, setSharing] = useState(false);
 
   // Always work on the latest board, even inside pointer handlers.
   const boardRef = useRef(board);
@@ -61,13 +64,15 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
     let z = topZ();
     for (const [i, f] of imgs.entries()) {
       const { w, h } = await imageSize(f);
-      const blobId = await putImage(f);
+      let blobId: string;
+      try { blobId = await putImage(f); } catch (e) { alert('Import impossible : ' + (e as Error).message); continue; }
       const scale = Math.min(1, 360 / Math.max(w, h));
       added.push({ id: nanoid(10), type: 'photo', blobId, x: at.x + i * 30, y: at.y + i * 30, w: Math.round(w * scale), h: Math.round(h * scale), z: z++ });
     }
+    setBusy(false);
+    if (!added.length) return;
     setItems((items) => [...items, ...added]);
     setSelected(added[added.length - 1].id);
-    setBusy(false);
   };
 
   const addNote = () => {
@@ -93,7 +98,17 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
     if (selectedItem?.type !== 'photo') return;
     const url = await imageUrl(selectedItem.blobId);
     if (!url) return;
-    const colors = await extractPalette(url, 5);
+    let colors: string[];
+    try {
+      setBusy(true);
+      colors = await extractPalette(url, 5);
+    } catch (e) {
+      alert('Extraction impossible : ' + (e as Error).message);
+      return;
+    } finally {
+      setBusy(false);
+    }
+    if (!colors.length) return;
     const n = board.items.filter((i) => i.type === 'photo').indexOf(selectedItem) + 1;
     addPalette(colors, 'Palette · Photo ' + String(n).padStart(2, '0'), selectedItem);
   };
@@ -128,18 +143,28 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
   });
 
   /** Starts a move or resize gesture on an item. */
-  const startGesture = (e: React.PointerEvent, it: Item, mode: 'move' | 'resize') => {
+  /**
+   * With `lenient`, the item only starts moving once the pointer has travelled a few
+   * pixels, so a plain click still reaches what is under it (e.g. a palette color).
+   */
+  const startGesture = (e: React.PointerEvent, it: Item, mode: 'move' | 'resize', lenient = false) => {
     if (e.button !== 0) return;
     e.stopPropagation();
-    e.preventDefault();
+    if (!lenient) e.preventDefault();
     setSelected(it.id);
     if (it.z < topZ() - 1) patch(it.id, { z: topZ() });
     const start = toWorld(e.clientX, e.clientY);
     const orig = { x: it.x, y: it.y, w: it.w, h: it.h };
     const ratio = it.w / it.h;
+    let moved = !lenient;
     const move = (ev: PointerEvent) => {
       const p = toWorld(ev.clientX, ev.clientY);
       const dx = p.x - start.x, dy = p.y - start.y;
+      if (!moved) {
+        if (Math.hypot(dx, dy) * zoom < 5) return;
+        moved = true;
+        (document.activeElement as HTMLElement | null)?.blur();
+      }
       if (mode === 'move') patch(it.id, { x: Math.round(orig.x + dx), y: Math.round(orig.y + dy) });
       else {
         const w = Math.max(80, orig.w + dx);
@@ -147,7 +172,16 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
         patch(it.id, { w: Math.round(w), h: Math.round(h) });
       }
     };
-    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
+    const up = () => {
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+      if (lenient && moved) {
+        // Swallow the click that follows a drag, so it doesn't open a color picker.
+        const stop = (ev: MouseEvent) => { ev.preventDefault(); ev.stopPropagation(); };
+        addEventListener('click', stop, { capture: true, once: true });
+        setTimeout(() => removeEventListener('click', stop, { capture: true }), 0);
+      }
+    };
     addEventListener('pointermove', move);
     addEventListener('pointerup', up);
   };
@@ -176,6 +210,8 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
           <span>{Math.round(zoom * 100)} %</span>
           <button onClick={() => changeZoom(1)} aria-label="Zoomer">+</button>
           <button onClick={() => { if (confirm('Supprimer ce board et ses photos ?')) onDelete(); }}>Supprimer</button>
+          <button onClick={() => setSharing(!sharing)} disabled={!online}
+            title={online ? '' : 'Le partage demande la version en ligne'}>Partager</button>
         </span>
       </header>
       <div className="toolbar" role="toolbar" aria-label="Ajouter sur la toile">
@@ -187,6 +223,8 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
         <input ref={fileInput} type="file" accept="image/*" multiple hidden
           onChange={(e) => { const c = viewCenter(); addPhotos(Array.from(e.target.files ?? []), { x: c.x - 180, y: c.y - 120 }); e.target.value = ''; }} />
       </div>
+      <div style={{ position: 'relative', flex: 1, display: 'flex', minHeight: 0 }}>
+      {sharing && <SharePanel board={board} onChange={onChange} onClose={() => setSharing(false)} />}
       <div ref={stage} className="stage"
         onPointerDown={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('world')) setSelected(null); }}
         onDragOver={(e) => e.preventDefault()}
@@ -201,7 +239,9 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
             {board.items.map((it) => (
               <div key={it.id} className={'item item-' + it.type + (it.id === selected ? ' sel' : '')}
                 style={{ left: it.x, top: it.y, width: it.w, height: it.type === 'photo' ? it.h : undefined, minHeight: it.type === 'photo' ? undefined : it.h, zIndex: it.z }}
-                onPointerDown={it.type === 'photo' ? (e) => startGesture(e, it, 'move') : () => setSelected(it.id)}>
+                onPointerDown={it.type === 'photo' ? (e) => startGesture(e, it, 'move')
+                  : it.type === 'palette' ? (e) => startGesture(e, it, 'move', true)
+                  : () => setSelected(it.id)}>
                 {it.type === 'photo' && <Photo item={it} />}
                 {it.type === 'note' && (
                   <>
@@ -213,7 +253,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
                 {it.type === 'palette' && (
                   <>
                     <div className="grip label row" onPointerDown={(e) => startGesture(e, it, 'move')}>
-                      <input className="label" value={it.label} aria-label="Nom de la palette"
+                      <input className="label" value={it.label} aria-label="Nom de la palette" size={Math.max(4, it.label.length)}
                         onPointerDown={(e) => e.stopPropagation()}
                         onChange={(e) => patch(it.id, { label: e.target.value })} />
                       <span className="gap" onPointerDown={(e) => e.stopPropagation()}>
@@ -243,6 +283,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
             ))}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );
