@@ -107,3 +107,52 @@ input, textarea { font: inherit; color: inherit; background: transparent; border
 .clip-new input { border-bottom: 1px solid var(--ink); padding: 6px 0; outline: none; }
 .clip-new .action { align-self: flex-start; }
 @media (max-width: 900px) { .clip { grid-template-columns: 1fr; } }
+
+/* Touch and phones */
+.stage { touch-action: none; overscroll-behavior: contain; }
+.empty { max-width: calc(100vw - 40px); }
+@media (pointer: coarse) {
+  /* Bigger targets for fingers; 16px fields so iOS doesn't zoom the page on focus. */
+  .handle { width: 24px; height: 24px; right: -12px; bottom: -12px; }
+  .remove { top: -36px; padding: 8px 10px; }
+  input, textarea { font-size: 16px; }
+  a:hover, button:not(:disabled):hover { opacity: 1; }
+}
+@media (max-width: 700px) {
+  .page { padding: 16px 16px 32px; }
+  .title { font-size: 24px; line-height: 28px; margin: 16px 0 12px; }
+  .thumbs { gap: 28px 12px; }
+  .board { height: 100dvh; }
+  .board > .bar { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 12px 16px 8px; }
+  .board > .bar .name-input { flex: 1; min-width: 0; order: 1; }
+  .board > .bar > a { order: 0; }
+  .board > .bar .count { display: none; }
+  .board > .bar .end { order: 2; width: 100%; justify-content: space-between; gap: 10px; }
+  .toolbar { flex-wrap: nowrap; overflow-x: auto; gap: 22px; padding: 0 16px; min-height: 46px; font-size: 13px; line-height: 16px; letter-spacing: .05em; font-weight: 500; scrollbar-width: none; }
+  .toolbar::-webkit-scrollbar { display: none; }
+  .toolbar button { flex: none; min-height: 46px; }
+  .share-panel { width: 100%; border-left: 0; }
+  .error { padding: 12px 16px; }
+  .comment-form .grow { min-width: 0; width: 100%; }
+  .comment-form > div { width: 100%; }
+  .approve { font-size: 20px; line-height: 24px; }
+}
+
+/* Client view: full-screen photo */
+.viewer { position: fixed; inset: 0; z-index: 200000; background: var(--bg); display: flex; flex-direction: column; touch-action: pan-y; }
+.viewer-bar { display: flex; gap: 24px; align-items: center; padding: 16px 40px 10px; border-bottom: 1px solid var(--line); }
+.viewer-bar > :last-child { margin-left: auto; }
+.viewer-bar button { min-height: 32px; }
+.viewer-img { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.viewer-img img { max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+@media (max-width: 700px) { .viewer-bar { padding: 14px 16px 8px; gap: 16px; } .viewer-img { padding: 8px; } }
+
+/* Client view on a phone: one item under the other */
+.stack { border-top: 1px solid var(--line); margin-bottom: 32px; }
+.stack-group { padding-top: 16px; display: flex; flex-direction: column; gap: 16px; }
+.stack-title { margin: 0; padding-bottom: 8px; border-bottom: 1px solid var(--line); font-weight: 500; }
+.stack-photo { display: block; width: 100%; background: var(--tint); }
+.stack-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.stack-note, .stack-palette { border-top: 1px solid var(--ink); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.stack-palette .swatches { min-height: 90px; }
+@media (max-width: 700px) { .comment-form .grow { flex-basis: 100%; } .comment-form > button { margin-left: auto; } }
