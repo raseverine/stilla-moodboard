@@ -1,0 +1,12 @@
+services:
+  stilla:
+    build:
+      context: .
+      args:
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL}
+        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY}
+    restart: unless-stopped
+    # Only reachable from the VPS itself; a reverse proxy (Caddy, Nginx, Traefik)
+    # in front serves it on the domain with HTTPS.
+    ports:
+      - "127.0.0.1:8088:80"

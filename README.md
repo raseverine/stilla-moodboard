@@ -42,3 +42,15 @@ npm run dev
 ```
 
 Puis ouvrir http://localhost:5173.
+
+## Mettre en ligne sur un VPS (Docker)
+
+```bash
+git clone https://github.com/raseverine/stilla-moodboard && cd stilla-moodboard
+cp .env.example .env   # puis y mettre la Project URL et la anon key
+docker compose up -d --build
+```
+
+L'app répond sur `127.0.0.1:8088` du VPS. Un reverse proxy (Caddy, Nginx, Traefik)
+la sert ensuite sur le domaine en HTTPS. Ajouter l'adresse publique dans Supabase :
+Authentication › URL Configuration (Site URL et Redirect URLs).
