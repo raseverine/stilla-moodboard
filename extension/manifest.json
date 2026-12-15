@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Stilla · Ajouter au mood board",
+  "short_name": "Stilla",
+  "version": "1.0.0",
+  "description": "Clic droit sur une image › « Ajouter à Stilla » pour l'envoyer sur un de vos mood boards.",
+  "permissions": ["contextMenus", "scripting", "storage", "tabs"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Ouvrir Stilla" },
+  "options_page": "options.html",
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" }
+}

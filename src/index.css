@@ -98,3 +98,9 @@ input, textarea { font: inherit; color: inherit; background: transparent; border
 .toolbar button[aria-pressed='true'] { text-decoration: underline; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px 40px; }
 .item-note, .item-palette { overflow: hidden; }
+
+/* "Add to…" page used by the browser extension */
+.clip { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; border-top: 1px solid var(--line); padding-top: 22px; }
+.clip-preview { width: 100%; max-height: 60vh; object-fit: contain; object-position: left top; background: var(--tint); }
+.clip-boards { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+@media (max-width: 900px) { .clip { grid-template-columns: 1fr; } }

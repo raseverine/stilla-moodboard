@@ -67,8 +67,12 @@ export async function putImage(blob: File | Blob): Promise<string> {
   return id;
 }
 
+/** A photo kept as a link to an image on another website. */
+export const isRemote = (id: string) => /^https?:\/\//.test(id);
+
 export async function deleteImage(id: string): Promise<void> {
   urlCache.delete(id);
+  if (isRemote(id)) return;
   if (id.includes('/')) { await supabase?.storage.from('photos').remove([id]); return; }
   await del('img:' + id);
 }
@@ -78,7 +82,7 @@ const urlCache = new Map<string, Promise<string | null>>();
 export function imageUrl(id: string): Promise<string | null> {
   let p = urlCache.get(id);
   if (!p) {
-    p = id.includes('/')
+    p = isRemote(id) ? Promise.resolve(id) : id.includes('/')
       ? Promise.resolve(supabase ? supabase.storage.from('photos').getPublicUrl(id).data.publicUrl : null)
       : get<Blob>('img:' + id).then((b) => (b ? URL.createObjectURL(b) : null));
     urlCache.set(id, p);
