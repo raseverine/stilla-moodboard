@@ -48,6 +48,9 @@ function toHex(c: number[]) { return '#' + c.map((v) => Math.round(v).toString(1
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
+    // Photos stored in Supabase live on another domain: without CORS the canvas
+    // gets "tainted" and getImageData() throws, so no colors could be read.
+    if (!src.startsWith('blob:') && !src.startsWith('data:')) img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
     img.onerror = reject;
     img.src = src;

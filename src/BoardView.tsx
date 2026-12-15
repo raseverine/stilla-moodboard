@@ -98,7 +98,15 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
     if (selectedItem?.type !== 'photo') return;
     const url = await imageUrl(selectedItem.blobId);
     if (!url) return;
-    const colors = await extractPalette(url, 5);
+    let colors: string[];
+    try {
+      colors = await extractPalette(url, 5);
+    } catch (e) {
+      console.error(e);
+      alert('Impossible de lire les couleurs de cette photo.');
+      return;
+    }
+    if (!colors.length) return;
     const n = board.items.filter((i) => i.type === 'photo').indexOf(selectedItem) + 1;
     addPalette(colors, 'Palette · Photo ' + String(n).padStart(2, '0'), selectedItem);
   };
