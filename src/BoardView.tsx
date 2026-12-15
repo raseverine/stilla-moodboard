@@ -133,18 +133,28 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
   });
 
   /** Starts a move or resize gesture on an item. */
-  const startGesture = (e: React.PointerEvent, it: Item, mode: 'move' | 'resize') => {
+  /**
+   * With `lenient`, the item only starts moving once the pointer has travelled a few
+   * pixels, so a plain click still reaches what is under it (e.g. a palette color).
+   */
+  const startGesture = (e: React.PointerEvent, it: Item, mode: 'move' | 'resize', lenient = false) => {
     if (e.button !== 0) return;
     e.stopPropagation();
-    e.preventDefault();
+    if (!lenient) e.preventDefault();
     setSelected(it.id);
     if (it.z < topZ() - 1) patch(it.id, { z: topZ() });
     const start = toWorld(e.clientX, e.clientY);
     const orig = { x: it.x, y: it.y, w: it.w, h: it.h };
     const ratio = it.w / it.h;
+    let moved = !lenient;
     const move = (ev: PointerEvent) => {
       const p = toWorld(ev.clientX, ev.clientY);
       const dx = p.x - start.x, dy = p.y - start.y;
+      if (!moved) {
+        if (Math.hypot(dx, dy) * zoom < 5) return;
+        moved = true;
+        (document.activeElement as HTMLElement | null)?.blur();
+      }
       if (mode === 'move') patch(it.id, { x: Math.round(orig.x + dx), y: Math.round(orig.y + dy) });
       else {
         const w = Math.max(80, orig.w + dx);
@@ -152,7 +162,16 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
         patch(it.id, { w: Math.round(w), h: Math.round(h) });
       }
     };
-    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
+    const up = () => {
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+      if (lenient && moved) {
+        // Swallow the click that follows a drag, so it doesn't open a color picker.
+        const stop = (ev: MouseEvent) => { ev.preventDefault(); ev.stopPropagation(); };
+        addEventListener('click', stop, { capture: true, once: true });
+        setTimeout(() => removeEventListener('click', stop, { capture: true }), 0);
+      }
+    };
     addEventListener('pointermove', move);
     addEventListener('pointerup', up);
   };
@@ -210,7 +229,9 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
             {board.items.map((it) => (
               <div key={it.id} className={'item item-' + it.type + (it.id === selected ? ' sel' : '')}
                 style={{ left: it.x, top: it.y, width: it.w, height: it.type === 'photo' ? it.h : undefined, minHeight: it.type === 'photo' ? undefined : it.h, zIndex: it.z }}
-                onPointerDown={it.type === 'photo' ? (e) => startGesture(e, it, 'move') : () => setSelected(it.id)}>
+                onPointerDown={it.type === 'photo' ? (e) => startGesture(e, it, 'move')
+                  : it.type === 'palette' ? (e) => startGesture(e, it, 'move', true)
+                  : () => setSelected(it.id)}>
                 {it.type === 'photo' && <Photo item={it} />}
                 {it.type === 'note' && (
                   <>
@@ -222,7 +243,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
                 {it.type === 'palette' && (
                   <>
                     <div className="grip label row" onPointerDown={(e) => startGesture(e, it, 'move')}>
-                      <input className="label" value={it.label} aria-label="Nom de la palette"
+                      <input className="label" value={it.label} aria-label="Nom de la palette" size={Math.max(4, it.label.length)}
                         onPointerDown={(e) => e.stopPropagation()}
                         onChange={(e) => patch(it.id, { label: e.target.value })} />
                       <span className="gap" onPointerDown={(e) => e.stopPropagation()}>
