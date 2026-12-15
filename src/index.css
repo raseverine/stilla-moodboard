@@ -103,4 +103,7 @@ input, textarea { font: inherit; color: inherit; background: transparent; border
 .clip { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; border-top: 1px solid var(--line); padding-top: 22px; }
 .clip-preview { width: 100%; max-height: 60vh; object-fit: contain; object-position: left top; background: var(--tint); }
 .clip-boards { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.clip-new { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+.clip-new input { border-bottom: 1px solid var(--ink); padding: 6px 0; outline: none; }
+.clip-new .action { align-self: flex-start; }
 @media (max-width: 900px) { .clip { grid-template-columns: 1fr; } }

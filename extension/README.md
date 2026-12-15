@@ -1,7 +1,9 @@
 # Extension « Ajouter à Stilla » (Chrome et Safari)
 
-Clic droit sur une image, n'importe quel site › **Ajouter à Stilla** : l'app s'ouvre
-sur « Ajouter à… », on choisit le board, et l'image y est posée.
+Clic droit sur une image, n'importe quel site › **Ajouter à Stilla** › un de vos boards :
+l'image y est posée en arrière-plan, et l'icône Stilla affiche ✓. **Nouveau board…** demande
+juste un nom. La liste des boards se met à jour chaque fois que l'app Stilla est ouverte
+dans le navigateur.
 
 ## Installer (sans passer par le Chrome Web Store)
 

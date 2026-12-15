@@ -51,6 +51,14 @@ function Studio() {
 
   useEffect(() => { loadBoards().then(setBoards).catch((e) => setError(e.message)); }, []);
 
+  // Let the browser extension list the boards in its right-click menu.
+  const boardList = JSON.stringify((boards ?? []).map((b) => ({ id: b.id, name: b.name })));
+  useEffect(() => {
+    if (!boards) return;
+    localStorage.setItem('stilla-boards', boardList);
+    window.postMessage({ type: 'stilla-boards', boards: JSON.parse(boardList) }, location.origin);
+  }, [boardList]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const flush = async () => {
     const ids = [...dirty.current];
     dirty.current.clear();

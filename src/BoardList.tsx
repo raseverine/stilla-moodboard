@@ -15,7 +15,11 @@ export default function BoardList({ boards, onCreate }: { boards: Board[]; onCre
     <div className="page">
       <header className="bar label">
         <span>Stilla · Studio</span>
-        <span>Boards{online && <> · <button className="label" onClick={() => supabase!.auth.signOut()}>Déconnexion</button></>}</span>
+        <span>Boards{online && <> · <button className="label" onClick={() => {
+          localStorage.removeItem('stilla-boards');
+          window.postMessage({ type: 'stilla-boards', boards: [] }, location.origin);
+          supabase!.auth.signOut();
+        }}>Déconnexion</button></>}</span>
         <span>{today} · {String(boards.length).padStart(2, '0')} boards</span>
         <button className="end" onClick={onCreate}>+ Nouveau board</button>
       </header>
