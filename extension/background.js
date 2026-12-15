@@ -2,6 +2,8 @@
 // The extension downloads the image itself (sites often forbid other pages from
 // doing so), opens the app's "Add to…" page and hands the image over to it.
 
+// Uses the `chrome` API, which Safari also exposes, and no MAIN-world scripts
+// (Safari lacks them): window.postMessage reaches the page from the isolated world.
 const DEFAULT_APP = 'https://inspiration.biinome.app';
 
 async function appUrl() {
@@ -52,7 +54,6 @@ function handOver(tabId, clip) {
     chrome.tabs.onUpdated.removeListener(onUpdated);
     chrome.scripting.executeScript({
       target: { tabId },
-      world: 'MAIN',
       args: [clip],
       func: (clip) => {
         const send = () => window.postMessage({ type: 'stilla-clip', ...clip }, location.origin);
