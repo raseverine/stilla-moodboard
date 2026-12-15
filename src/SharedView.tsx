@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Item, SharedBoard } from './types';
+import type { Item, PhotoItem, Shape, SharedBoard } from './types';
 import { contentCount, shapesOf } from './types';
 import Links from './Links';
 import { loadShared, sharedApprove, sharedComment, imageUrl } from './store';
@@ -11,6 +11,7 @@ export default function SharedView({ token }: { token: string }) {
   const [author, setAuthor] = useState(() => localStorage.getItem('stilla-author') ?? '');
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
+  const [viewing, setViewing] = useState<number | null>(null);
 
   const reload = () => loadShared(token).then(setBoard).catch((e) => setError(e.message));
   useEffect(() => { reload(); }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -47,7 +48,8 @@ export default function SharedView({ token }: { token: string }) {
         <span className="end">{board.approved_at ? 'Approuvé · ' + fmt(board.approved_at) : canComment ? 'En attente d’approbation' : 'Lecture seule'}</span>
       </header>
       <h1 className="title">{board.name}</h1>
-      <StaticBoard items={board.items} />
+      <StaticBoard items={board.items} onOpen={(id) => setViewing(photosOf(board.items).findIndex((p) => p.id === id))} />
+      {viewing !== null && <Viewer photos={photosOf(board.items)} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />}
       {error && <p className="label" role="alert">{error}</p>}
       <section className="client-grid">
         <div className="label">Commentaires · {String(board.comments.length).padStart(2, '0')}</div>
@@ -84,7 +86,7 @@ export default function SharedView({ token }: { token: string }) {
 }
 
 /** Lays the board's items out at a scale that fits the page width. */
-function StaticBoard({ items }: { items: Item[] }) {
+function StaticBoard({ items, onOpen }: { items: Item[]; onOpen: (photoId: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(1200);
   useEffect(() => {
@@ -98,12 +100,15 @@ function StaticBoard({ items }: { items: Item[] }) {
   const minX = Math.min(...shapes.map((i) => i.x)), minY = Math.min(...shapes.map((i) => i.y));
   const maxX = Math.max(...shapes.map((i) => i.x + i.w)), maxY = Math.max(...shapes.map((i) => i.y + i.h));
   const scale = Math.min(1, width / (maxX - minX));
+  // Too small to read on a phone: show the items one under the other instead.
+  if (width < 600 && scale < 0.6) return <div ref={box}><StackBoard items={items} onOpen={onOpen} /></div>;
   return (
     <div ref={box} className="static-board" style={{ height: (maxY - minY) * scale }}>
       <div style={{ transform: `scale(${scale})`, transformOrigin: '0 0', position: 'relative' }}>
         {[...shapes].sort((a, b) => (a.type === 'section' ? 0 : 1) - (b.type === 'section' ? 0 : 1) || a.z - b.z).map((it) => (
           <div key={it.id} className={'item item-' + it.type}
-            style={{ left: it.x - minX, top: it.y - minY, width: it.w, height: it.h, cursor: 'default' }}>
+            style={{ left: it.x - minX, top: it.y - minY, width: it.w, height: it.h, cursor: it.type === 'photo' ? 'zoom-in' : 'default' }}
+            onClick={it.type === 'photo' ? () => onOpen(it.id) : undefined}>
             {it.type === 'section' && <span className="section-title label">{it.title}</span>}
             {it.type === 'photo' && <StaticPhoto id={it.blobId} />}
             {it.type === 'note' && <><div className="label grip">Note</div><p className="body note-text">{it.text}</p></>}
@@ -127,4 +132,89 @@ function StaticPhoto({ id }: { id: string }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => { imageUrl(id).then(setUrl); }, [id]);
   return url ? <img src={url} alt="" /> : null;
+}
+
+/** Photos in reading order: top to bottom, then left to right. */
+function photosOf(items: Item[]): PhotoItem[] {
+  return items.filter((i): i is PhotoItem => i.type === 'photo').sort((a, b) => Math.round(a.y / 80) - Math.round(b.y / 80) || a.x - b.x);
+}
+
+/** Full-screen photo, one at a time; swipe or use the buttons to go through them. */
+function Viewer({ photos, index, onIndex, onClose }: { photos: PhotoItem[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
+  const go = (d: number) => onIndex((index + d + photos.length) % photos.length);
+  const swipe = useRef<number | null>(null);
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      if (e.key === 'ArrowRight') go(1);
+      if (e.key === 'ArrowLeft') go(-1);
+    };
+    addEventListener('keydown', on);
+    document.body.style.overflow = 'hidden';
+    return () => { removeEventListener('keydown', on); document.body.style.overflow = ''; };
+  });
+  const photo = photos[index];
+  if (!photo) return null;
+  return (
+    <div className="viewer" role="dialog" aria-label="Photo"
+      onPointerDown={(e) => { swipe.current = e.clientX; }}
+      onPointerUp={(e) => {
+        const dx = swipe.current === null ? 0 : e.clientX - swipe.current;
+        swipe.current = null;
+        if (Math.abs(dx) > 50 && photos.length > 1) go(dx < 0 ? 1 : -1);
+      }}>
+      <header className="viewer-bar label">
+        <span>{String(index + 1).padStart(2, '0')} / {String(photos.length).padStart(2, '0')}</span>
+        {photos.length > 1 && <button className="label" onClick={() => go(-1)}>Précédent</button>}
+        {photos.length > 1 && <button className="label" onClick={() => go(1)}>Suivant</button>}
+        <button className="label" onClick={onClose}>Fermer</button>
+      </header>
+      <div className="viewer-img" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+        <StaticPhoto key={photo.id} id={photo.blobId} />
+      </div>
+    </div>
+  );
+}
+
+/** Phone layout of a board: sections as headings, then their content, full width, in reading order. */
+function StackBoard({ items, onOpen }: { items: Item[]; onOpen: (photoId: string) => void }) {
+  const shapes = shapesOf(items);
+  const order = (a: Shape, b: Shape) => Math.round(a.y / 80) - Math.round(b.y / 80) || a.x - b.x;
+  const sections = shapes.filter((s) => s.type === 'section').sort(order);
+  const inside = (o: Shape, s: Shape) => o.x >= s.x && o.y >= s.y && o.x + o.w <= s.x + s.w && o.y + o.h <= s.y + s.h;
+  const used = new Set<string>();
+  const groups = sections.map((s) => {
+    const content = shapes.filter((o) => o.type !== 'section' && !used.has(o.id) && inside(o, s)).sort(order);
+    content.forEach((o) => used.add(o.id));
+    return { title: s.type === 'section' ? s.title : '', content };
+  });
+  const rest = shapes.filter((o) => o.type !== 'section' && !used.has(o.id)).sort(order);
+  if (rest.length) groups.push({ title: groups.length ? 'Autres' : '', content: rest });
+  return (
+    <div className="stack">
+      {groups.filter((g) => g.content.length).map((g, i) => (
+        <section key={i} className="stack-group">
+          {g.title && <h2 className="label stack-title">{g.title}</h2>}
+          {g.content.map((it) => (
+            <div key={it.id} className={'stack-item stack-' + it.type}>
+              {it.type === 'photo' && (
+                <button className="stack-photo" style={{ aspectRatio: `${it.w} / ${it.h}` }} onClick={() => onOpen(it.id)} aria-label="Voir la photo en grand">
+                  <StaticPhoto id={it.blobId} />
+                </button>
+              )}
+              {it.type === 'note' && <><div className="label">Note</div><p className="body note-text">{it.text}</p></>}
+              {it.type === 'palette' && (
+                <>
+                  <div className="label">{it.label}</div>
+                  <div className="swatches">
+                    {it.colors.map((c, j) => <span key={j} className="swatch"><span style={{ background: c }} /><span className="label">{c}</span></span>)}
+                  </div>
+                </>
+              )}
+            </div>
+          ))}
+        </section>
+      ))}
+    </div>
+  );
 }
