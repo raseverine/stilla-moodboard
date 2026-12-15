@@ -100,11 +100,13 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
     if (!url) return;
     let colors: string[];
     try {
+      setBusy(true);
       colors = await extractPalette(url, 5);
     } catch (e) {
-      console.error(e);
-      alert('Impossible de lire les couleurs de cette photo.');
+      alert('Extraction impossible : ' + (e as Error).message);
       return;
+    } finally {
+      setBusy(false);
     }
     if (!colors.length) return;
     const n = board.items.filter((i) => i.type === 'photo').indexOf(selectedItem) + 1;
