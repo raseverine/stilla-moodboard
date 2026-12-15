@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { nanoid } from 'nanoid';
-import type { Board, Item, PhotoItem } from './types';
+import type { Board, Item, PhotoItem, Shape } from './types';
+import { contentCount, isShape, shapesOf } from './types';
+import Links from './Links';
 import { imageSize, imageUrl, putImage, deleteImage } from './store';
 import { extractPalette } from './colors';
 import { online } from './store';
@@ -19,6 +21,8 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
   const [zoom, setZoom] = useState(1);
   const [busy, setBusy] = useState(false);
   const [sharing, setSharing] = useState(false);
+  // Link mode: null = off; '' = waiting for the start element; an id = waiting for the end.
+  const [linkFrom, setLinkFrom] = useState<string | null>(null);
 
   // Always work on the latest board, even inside pointer handlers.
   const boardRef = useRef(board);
@@ -29,10 +33,10 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
     boardRef.current = next;
     onChange(next);
   }, [onChange]);
-  const patch = useCallback((id: string, p: Partial<Item>) =>
+  const patch = useCallback((id: string, p: Partial<Shape>) =>
     setItems((items) => items.map((it) => (it.id === id ? ({ ...it, ...p } as Item) : it))), [setItems]);
 
-  const topZ = () => Math.max(0, ...boardRef.current.items.map((i) => i.z)) + 1;
+  const topZ = () => Math.max(0, ...shapesOf(boardRef.current.items).map((i) => i.z)) + 1;
 
   /** Converts a screen point to board coordinates. */
   const toWorld = (cx: number, cy: number) => {
@@ -42,7 +46,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
   };
   /** Moves a new box right until it overlaps nothing on the board. */
   const freeSpot = (x: number, y: number, w: number, h: number) => {
-    const items = boardRef.current.items;
+    const items = shapesOf(boardRef.current.items).filter((o) => o.type !== 'section');
     for (let i = 0; i < 60; i++) {
       const hit = items.some((o) => x < o.x + o.w + 20 && x + w + 20 > o.x && y < o.y + o.h + 20 && y + h + 20 > o.y);
       if (!hit) break;
@@ -83,7 +87,14 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
     setSelected(it.id);
   };
 
-  const addPalette = (colors = ['#1C1C1E', '#5D6066', '#8E9094', '#C6C8CC', '#F2F3F5'], label = 'Palette', near?: Item) => {
+  const addSection = () => {
+    const c = viewCenter();
+    const it: Item = { id: nanoid(10), type: 'section', title: 'Section', x: Math.round(c.x - 300), y: Math.round(c.y - 200), w: 600, h: 400, z: topZ() };
+    setItems((items) => [...items, it]);
+    setSelected(it.id);
+  };
+
+  const addPalette = (colors = ['#1C1C1E', '#5D6066', '#8E9094', '#C6C8CC', '#F2F3F5'], label = 'Palette', near?: Shape) => {
     const w = Math.max(240, colors.length * 64);
     const c = near ? { x: near.x, y: near.y + near.h + 20 } : viewCenter();
     const at = freeSpot(near ? c.x : c.x - w / 2, near ? c.y : c.y - 60, w, 120);
@@ -110,13 +121,15 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
     }
     if (!colors.length) return;
     const n = board.items.filter((i) => i.type === 'photo').indexOf(selectedItem) + 1;
+    if (!isShape(selectedItem)) return;
     addPalette(colors, 'Palette · Photo ' + String(n).padStart(2, '0'), selectedItem);
   };
 
   const removeItem = (id: string) => {
     const it = boardRef.current.items.find((i) => i.id === id);
     if (it?.type === 'photo') deleteImage(it.blobId);
-    setItems((items) => items.filter((i) => i.id !== id));
+    // An arrow goes with either of its ends.
+    setItems((items) => items.filter((i) => i.id !== id && !(i.type === 'link' && (i.from === id || i.to === id))));
     setSelected(null);
   };
 
@@ -126,7 +139,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
       const t = e.target as HTMLElement;
       if (t.closest('input, textarea, [contenteditable]')) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && selected) { e.preventDefault(); removeItem(selected); }
-      if (e.key === 'Escape') setSelected(null);
+      if (e.key === 'Escape') { setSelected(null); setLinkFrom(null); }
     };
     addEventListener('keydown', on);
     return () => removeEventListener('keydown', on);
@@ -147,14 +160,21 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
    * With `lenient`, the item only starts moving once the pointer has travelled a few
    * pixels, so a plain click still reaches what is under it (e.g. a palette color).
    */
-  const startGesture = (e: React.PointerEvent, it: Item, mode: 'move' | 'resize', lenient = false) => {
+  const startGesture = (e: React.PointerEvent, it: Shape, mode: 'move' | 'resize', lenient = false) => {
     if (e.button !== 0) return;
     e.stopPropagation();
+    if (linkFrom !== null) { e.preventDefault(); pickForLink(it.id); return; }
     if (!lenient) e.preventDefault();
     setSelected(it.id);
-    if (it.z < topZ() - 1) patch(it.id, { z: topZ() });
+    if (it.type !== 'section' && it.z < topZ() - 1) patch(it.id, { z: topZ() });
     const start = toWorld(e.clientX, e.clientY);
     const orig = { x: it.x, y: it.y, w: it.w, h: it.h };
+    // A section carries along everything that sits fully inside it.
+    const carried = mode === 'move' && it.type === 'section'
+      ? shapesOf(boardRef.current.items).filter((o) => o.id !== it.id && o.type !== 'section'
+          && o.x >= it.x && o.y >= it.y && o.x + o.w <= it.x + it.w && o.y + o.h <= it.y + it.h)
+        .map((o) => ({ id: o.id, x: o.x, y: o.y }))
+      : [];
     const ratio = it.w / it.h;
     let moved = !lenient;
     const move = (ev: PointerEvent) => {
@@ -165,10 +185,16 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
         moved = true;
         (document.activeElement as HTMLElement | null)?.blur();
       }
-      if (mode === 'move') patch(it.id, { x: Math.round(orig.x + dx), y: Math.round(orig.y + dy) });
+      if (mode === 'move') {
+        const moves = new Map<string, { x: number; y: number }>([[it.id, orig], ...carried.map((c) => [c.id, c] as [string, { x: number; y: number }])]);
+        setItems((items) => items.map((o) => {
+          const m = moves.get(o.id);
+          return m && isShape(o) ? { ...o, x: Math.round(m.x + dx), y: Math.round(m.y + dy) } : o;
+        }));
+      }
       else {
         const w = Math.max(80, orig.w + dx);
-        const h = it.type === 'photo' ? w / ratio : Math.max(60, orig.h + dy);
+        const h = it.type === 'photo' ? w / ratio : Math.max(it.type === 'palette' ? 110 : 60, orig.h + dy);
         patch(it.id, { w: Math.round(w), h: Math.round(h) });
       }
     };
@@ -184,6 +210,19 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
     };
     addEventListener('pointermove', move);
     addEventListener('pointerup', up);
+  };
+
+  const pickForLink = (id: string) => {
+    if (!linkFrom) { setLinkFrom(id); setSelected(id); return; }
+    if (id !== linkFrom) {
+      const exists = boardRef.current.items.some((i) => i.type === 'link' && i.from === linkFrom && i.to === id);
+      if (!exists) {
+        const link: Item = { id: nanoid(10), type: 'link', from: linkFrom, to: id };
+        setItems((items) => [...items, link]);
+        setSelected(link.id);
+      }
+    }
+    setLinkFrom(null);
   };
 
   const changeZoom = (dir: 1 | -1) => {
@@ -204,7 +243,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
         <a href="#/">← Boards</a>
         <input className="name-input label" aria-label="Nom du board" value={board.name}
           onChange={(e) => onChange({ ...board, name: e.target.value })} />
-        <span>{board.items.length} éléments · {busy ? 'Import…' : saved ? 'Enregistré' : 'Enregistrement…'}</span>
+        <span>{contentCount(board.items)} éléments · {busy ? 'Import…' : saved ? 'Enregistré' : 'Enregistrement…'}</span>
         <span className="end gap">
           <button onClick={() => changeZoom(-1)} aria-label="Dézoomer">−</button>
           <span>{Math.round(zoom * 100)} %</span>
@@ -214,10 +253,14 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
             title={online ? '' : 'Le partage demande la version en ligne'}>Partager</button>
         </span>
       </header>
-      <div className="toolbar" role="toolbar" aria-label="Ajouter sur la toile">
+      <div className={'toolbar' + (linkFrom !== null ? ' linking' : '')} role="toolbar" aria-label="Ajouter sur la toile">
         <button onClick={() => fileInput.current?.click()}>+ Photo</button>
         <button onClick={addNote}>+ Note</button>
         <button onClick={() => addPalette()}>+ Palette</button>
+        <button onClick={addSection}>+ Section</button>
+        <button onClick={() => setLinkFrom(linkFrom === null ? '' : null)} aria-pressed={linkFrom !== null}>
+          {linkFrom === null ? '+ Lien' : linkFrom ? 'Choisir l’arrivée…' : 'Choisir le départ…'}
+        </button>
         <button onClick={extract} disabled={selectedItem?.type !== 'photo'}
           title={selectedItem?.type === 'photo' ? '' : 'Sélectionner une photo d’abord'}>Extraire couleurs</button>
         <input ref={fileInput} type="file" accept="image/*" multiple hidden
@@ -226,7 +269,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
       <div style={{ position: 'relative', flex: 1, display: 'flex', minHeight: 0 }}>
       {sharing && <SharePanel board={board} onChange={onChange} onClose={() => setSharing(false)} />}
       <div ref={stage} className="stage"
-        onPointerDown={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('world')) setSelected(null); }}
+        onPointerDown={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('world')) { setSelected(null); setLinkFrom(null); } }}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => { e.preventDefault(); const p = toWorld(e.clientX, e.clientY); addPhotos(Array.from(e.dataTransfer.files), { x: p.x - 100, y: p.y - 100 }); }}>
         <div style={{ width: WORLD_W * zoom, height: WORLD_H * zoom }}>
@@ -236,12 +279,20 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
                 Glisser des photos ici depuis votre ordinateur, ou les coller avec Ctrl+V.
               </p>
             )}
-            {board.items.map((it) => (
-              <div key={it.id} className={'item item-' + it.type + (it.id === selected ? ' sel' : '')}
-                style={{ left: it.x, top: it.y, width: it.w, height: it.type === 'photo' ? it.h : undefined, minHeight: it.type === 'photo' ? undefined : it.h, zIndex: it.z }}
-                onPointerDown={it.type === 'photo' ? (e) => startGesture(e, it, 'move')
+            <Links items={board.items} width={WORLD_W} height={WORLD_H} selected={selected}
+              onSelect={(id) => { setLinkFrom(null); setSelected(id); }} />
+            {shapesOf(board.items).map((it) => (
+              <div key={it.id} className={'item item-' + it.type + (it.id === selected ? ' sel' : '') + (it.id === linkFrom ? ' link-start' : '')}
+                style={{ left: it.x, top: it.y, width: it.w, height: it.h, zIndex: it.type === 'section' ? 1 + it.z % 1000 : 2000 + it.z }}
+                onPointerDown={it.type === 'photo' || it.type === 'section' ? (e) => startGesture(e, it, 'move')
                   : it.type === 'palette' ? (e) => startGesture(e, it, 'move', true)
-                  : () => setSelected(it.id)}>
+                  : (e) => { if (linkFrom !== null) startGesture(e, it, 'move'); else setSelected(it.id); }}>
+                {it.type === 'section' && (
+                  <input className="section-title label" value={it.title} aria-label="Titre de la section"
+                    size={Math.max(6, it.title.length)}
+                    onPointerDown={(e) => { if (linkFrom === null) e.stopPropagation(); }}
+                    onChange={(e) => patch(it.id, { title: e.target.value })} />
+                )}
                 {it.type === 'photo' && <Photo item={it} />}
                 {it.type === 'note' && (
                   <>
@@ -273,7 +324,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
                     </div>
                   </>
                 )}
-                {it.id === selected && (
+                {it.id === selected && linkFrom === null && (
                   <>
                     <span className="handle" onPointerDown={(e) => startGesture(e, it, 'resize')} aria-hidden="true" />
                     <button className="remove label" onPointerDown={(e) => e.stopPropagation()} onClick={() => removeItem(it.id)}>Retirer</button>
@@ -281,6 +332,16 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
                 )}
               </div>
             ))}
+            {selectedItem?.type === 'link' && (() => {
+              const a = shapesOf(board.items).find((s) => s.id === selectedItem.from);
+              const b = shapesOf(board.items).find((s) => s.id === selectedItem.to);
+              if (!a || !b) return null;
+              const x = (a.x + a.w / 2 + b.x + b.w / 2) / 2, y = (a.y + a.h / 2 + b.y + b.h / 2) / 2;
+              return (
+                <button className="remove label" style={{ left: x - 30, top: y - 30, right: 'auto', zIndex: 5000 }}
+                  onPointerDown={(e) => e.stopPropagation()} onClick={() => removeItem(selectedItem.id)}>Retirer</button>
+              );
+            })()}
           </div>
         </div>
       </div>

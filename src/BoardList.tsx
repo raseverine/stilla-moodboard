@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Board } from './types';
 import { imageUrl, online } from './store';
+import { contentCount } from './types';
 import { supabase } from './supabase';
 
 const fmt = (t: number) => {
@@ -25,7 +26,7 @@ export default function BoardList({ boards, onCreate }: { boards: Board[]; onCre
             <Preview board={b} />
             <span className="label row dim2">
               <span>{String(i + 1).padStart(2, '0')} · {fmt(b.updatedAt)}</span>
-              <span>{b.items.length} éléments</span>
+              <span>{contentCount(b.items)} éléments</span>
             </span>
             <span className="choice">{b.name}</span>
             <span className="label">{b.shareToken ? (b.approvedAt ? 'Partagé · Approuvé' : 'Partagé') : 'Privé'}</span>
@@ -44,15 +45,16 @@ export default function BoardList({ boards, onCreate }: { boards: Board[]; onCre
 function Preview({ board }: { board: Board }) {
   const photos = board.items.filter((i) => i.type === 'photo').slice(0, 3);
   const palette = board.items.find((i) => i.type === 'palette');
+  const paletteColors = palette?.type === 'palette' ? palette.colors : undefined;
   const [urls, setUrls] = useState<(string | null)[]>([]);
   useEffect(() => {
-    Promise.all(photos.map((p) => imageUrl(p.blobId))).then(setUrls);
+    Promise.all(photos.map((p) => (p.type === 'photo' ? imageUrl(p.blobId) : null))).then(setUrls);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [board.items]);
   const cells = [0, 1, 2].map((i) => {
     const u = urls[i];
     if (u) return <span key={i} style={{ backgroundImage: `url(${u})` }} />;
-    const c = palette?.colors[i + 1] ?? ['#dfe0e3', '#d4d5d9', '#e6e7ea'][i];
+    const c = paletteColors?.[i + 1] ?? ['#dfe0e3', '#d4d5d9', '#e6e7ea'][i];
     return <span key={i} style={{ background: c }} />;
   });
   return <span className="mosaic" aria-hidden="true">{cells}</span>;
