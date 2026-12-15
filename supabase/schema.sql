@@ -23,6 +23,12 @@ create table if not exists public.comments (
 );
 create index if not exists comments_board_idx on public.comments (board_id, created_at);
 
+-- Explicit API access (projects may be created without automatic grants).
+-- Row level security below still limits each user to their own rows.
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.boards, public.comments to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+
 alter table public.boards enable row level security;
 alter table public.comments enable row level security;
 
@@ -85,4 +91,8 @@ create policy photos_owner_write on storage.objects for insert to authenticated
   with check (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text);
 drop policy if exists photos_owner_delete on storage.objects;
 create policy photos_owner_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text);
+-- Storage needs read access on an object to delete it.
+drop policy if exists photos_owner_read on storage.objects;
+create policy photos_owner_read on storage.objects for select to authenticated
   using (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text);
