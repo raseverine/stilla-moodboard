@@ -1,4 +1,4 @@
-# Extension Chrome « Ajouter à Stilla »
+# Extension « Ajouter à Stilla » (Chrome et Safari)
 
 Clic droit sur une image, n'importe quel site › **Ajouter à Stilla** : l'app s'ouvre
 sur « Ajouter à… », on choisit le board, et l'image y est posée.
@@ -11,3 +11,23 @@ sur « Ajouter à… », on choisit le board, et l'image y est posée.
 
 L'adresse de l'app se règle dans les options de l'extension (par défaut
 https://inspiration.biinome.app).
+
+## Installer dans Safari (Mac)
+
+L'extension Safari est la même, emballée dans une petite app Mac (projet Xcode dans `safari/Stilla/`).
+
+1. **Construire l'app** : ouvrir `safari/Stilla/Stilla.xcodeproj` dans Xcode, choisir son équipe
+   dans *Signing & Capabilities* (cibles « Stilla » et « Stilla Extension »), puis **Product › Run**.
+   Ou en ligne de commande :
+   `xcodebuild -project safari/Stilla/Stilla.xcodeproj -scheme Stilla -configuration Release DEVELOPMENT_TEAM=<équipe> -allowProvisioningUpdates build`,
+   puis copier `Stilla.app` dans `~/Applications` et l'ouvrir une fois.
+2. **Activer** : Safari › Réglages › Extensions › cocher **Stilla**.
+   (Si l'app n'est pas signée : Safari › Réglages › Avancé › « Afficher les fonctionnalités pour les
+   développeurs web », puis menu Développement › **Autoriser les extensions non signées**, à refaire
+   à chaque lancement de Safari.)
+3. **Autoriser les sites** : dans le même panneau, *Modifier les sites web…* › Stilla ›
+   « Autoriser » pour **Autres sites web** (sinon Safari demandera à chaque site).
+4. Être connecté à l'app Stilla dans Safari, puis clic droit sur une image › **Ajouter à Stilla**.
+
+Les fichiers de l'extension (`manifest.json`, `background.js`…) ne sont pas copiés : le projet
+Xcode pointe vers ce dossier `extension/`, donc une modification sert aux deux navigateurs.
