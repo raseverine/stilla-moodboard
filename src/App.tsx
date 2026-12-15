@@ -7,6 +7,8 @@ import BoardList from './BoardList';
 import BoardView from './BoardView';
 import SharedView from './SharedView';
 import Login from './Login';
+import ClipView from './ClipView';
+import type { Item } from './types';
 
 function useHash() {
   const [hash, setHash] = useState(location.hash);
@@ -48,6 +50,14 @@ function Studio() {
   const latest = useRef<Board[]>([]);
 
   useEffect(() => { loadBoards().then(setBoards).catch((e) => setError(e.message)); }, []);
+
+  // Let the browser extension list the boards in its right-click menu.
+  const boardList = JSON.stringify((boards ?? []).map((b) => ({ id: b.id, name: b.name })));
+  useEffect(() => {
+    if (!boards) return;
+    localStorage.setItem('stilla-boards', boardList);
+    window.postMessage({ type: 'stilla-boards', boards: JSON.parse(boardList) }, location.origin);
+  }, [boardList]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const flush = async () => {
     const ids = [...dirty.current];
@@ -101,6 +111,20 @@ function Studio() {
       b?.items.forEach((it) => it.type === 'photo' && deleteImage(it.blobId));
     } catch (e) { setError((e as Error).message); }
   };
+
+  if (hash.startsWith('#/clip')) {
+    return (
+      <>
+        {error && <p className="error label" role="alert">{error}</p>}
+        <ClipView boards={boards}
+          onCreate={(name) => { const b = { ...newBoard(), name }; commit([b, ...latest.current], b.id); return b; }}
+          onAdd={(b: Board, item: Item) => {
+            const cur = latest.current.find((x) => x.id === b.id) ?? b;
+            update({ ...cur, items: [...cur.items, item] });
+          }} />
+      </>
+    );
+  }
 
   const m = hash.match(/^#\/b\/([\w-]+)/);
   const current = m && boards.find((b) => b.id === m[1]);

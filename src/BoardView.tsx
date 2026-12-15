@@ -3,8 +3,9 @@ import { nanoid } from 'nanoid';
 import type { Board, Item, PhotoItem, Shape } from './types';
 import { contentCount, isShape, shapesOf } from './types';
 import Links from './Links';
-import { imageSize, imageUrl, putImage, deleteImage } from './store';
+import { imageUrl, deleteImage } from './store';
 import { extractPalette } from './colors';
+import { imageUrlFrom, photoFromBlob, photoFromUrl } from './photos';
 import { online } from './store';
 import SharePanel from './SharePanel';
 
@@ -67,16 +68,27 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
     const added: Item[] = [];
     let z = topZ();
     for (const [i, f] of imgs.entries()) {
-      const { w, h } = await imageSize(f);
-      let blobId: string;
-      try { blobId = await putImage(f); } catch (e) { alert('Import impossible : ' + (e as Error).message); continue; }
-      const scale = Math.min(1, 360 / Math.max(w, h));
-      added.push({ id: nanoid(10), type: 'photo', blobId, x: at.x + i * 30, y: at.y + i * 30, w: Math.round(w * scale), h: Math.round(h * scale), z: z++ });
+      try { added.push(await photoFromBlob(f, { x: at.x + i * 30, y: at.y + i * 30 }, z++)); }
+      catch (e) { alert('Import impossible : ' + (e as Error).message); }
     }
     setBusy(false);
     if (!added.length) return;
     setItems((items) => [...items, ...added]);
     setSelected(added[added.length - 1].id);
+  };
+
+  /** An image dragged from another tab, or an image address pasted. */
+  const addFromUrl = async (url: string, at: { x: number; y: number }) => {
+    setBusy(true);
+    try {
+      const it = await photoFromUrl(url, at, topZ());
+      setItems((items) => [...items, it]);
+      setSelected(it.id);
+    } catch (e) {
+      alert('Import impossible : ' + (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const addNote = () => {
@@ -148,8 +160,13 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
   // Paste images from the clipboard.
   useEffect(() => {
     const on = (e: ClipboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.('input, textarea')) return;
       const files = Array.from(e.clipboardData?.files ?? []);
-      if (files.length) { e.preventDefault(); const c = viewCenter(); addPhotos(files, { x: c.x - 180, y: c.y - 120 }); }
+      const c = viewCenter();
+      if (files.length) { e.preventDefault(); addPhotos(files, { x: c.x - 180, y: c.y - 120 }); return; }
+      const url = imageUrlFrom(e.clipboardData);
+      if (url) { e.preventDefault(); addFromUrl(url, { x: c.x - 180, y: c.y - 120 }); }
     };
     addEventListener('paste', on);
     return () => removeEventListener('paste', on);
@@ -271,12 +288,19 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
       <div ref={stage} className="stage"
         onPointerDown={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('world')) { setSelected(null); setLinkFrom(null); } }}
         onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => { e.preventDefault(); const p = toWorld(e.clientX, e.clientY); addPhotos(Array.from(e.dataTransfer.files), { x: p.x - 100, y: p.y - 100 }); }}>
+        onDrop={(e) => {
+          e.preventDefault();
+          const p = toWorld(e.clientX, e.clientY);
+          const files = Array.from(e.dataTransfer.files);
+          if (files.length) { addPhotos(files, { x: p.x - 100, y: p.y - 100 }); return; }
+          const url = imageUrlFrom(e.dataTransfer);
+          if (url) addFromUrl(url, { x: p.x - 100, y: p.y - 100 });
+        }}>
         <div style={{ width: WORLD_W * zoom, height: WORLD_H * zoom }}>
           <div className="world" style={{ width: WORLD_W, height: WORLD_H, transform: `scale(${zoom})` }}>
             {board.items.length === 0 && (
               <p className="body empty" style={{ left: (stage.current?.clientWidth ?? 800) / 2 / zoom - 200 }}>
-                Glisser des photos ici depuis votre ordinateur, ou les coller avec Ctrl+V.
+                Glisser des photos ici depuis votre ordinateur ou un autre onglet, ou les coller avec Ctrl+V.
               </p>
             )}
             <Links items={board.items} width={WORLD_W} height={WORLD_H} selected={selected}
