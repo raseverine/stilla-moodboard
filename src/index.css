@@ -203,3 +203,29 @@ input, textarea { font: inherit; color: inherit; background: transparent; border
 }
 .touch-only { display: none; }
 @media (pointer: coarse) { .toolbar .touch-only { display: inline-block; } }
+
+/* Tool rail (left of the canvas; along the bottom on phones) */
+.board-body { position: relative; flex: 1; display: flex; min-height: 0; }
+.stage-wrap { position: relative; flex: 1; display: flex; min-width: 0; min-height: 0; }
+.board-body.linking .item { cursor: crosshair; }
+.rail { flex: none; width: 84px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px;
+  padding: 16px 0; border-right: 1px solid var(--line); background: var(--bg); overflow-y: auto; scrollbar-width: none; z-index: 2; }
+.rail-group { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.tool { display: flex; flex-direction: column; align-items: center; gap: 6px; text-transform: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+.tool-tile { width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); background: #fff; color: var(--ink); }
+.tool:not(:disabled):hover { opacity: 1; }
+.tool:hover .tool-tile { border-color: var(--ink); }
+.tool[aria-pressed='true'] .tool-tile { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.tool-label { font-size: 10px; line-height: 12px; font-weight: 500; letter-spacing: .05em; text-transform: uppercase; color: var(--dim2); }
+.tool[aria-pressed='true'] .tool-label { color: var(--ink); }
+.tool-ghost { position: fixed; z-index: 300000; pointer-events: none; transform: translate(-50%, -50%); padding: 10px 14px; background: #fff; border: 1px solid var(--ink); }
+.rail .touch-only { display: none; }
+@media (pointer: coarse) { .rail .touch-only { display: flex; } }
+@media (max-width: 700px) {
+  .board-body { flex-direction: column-reverse; }
+  .rail { width: auto; flex-direction: row; justify-content: flex-start; gap: 14px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-right: 0; border-top: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; }
+  .rail-group { flex-direction: row; gap: 12px; }
+  .rail-bottom { padding-left: 14px; border-left: 1px solid var(--line); }
+  .tool-tile { width: 40px; height: 40px; }
+  .tool-label { font-size: 9px; }
+}
