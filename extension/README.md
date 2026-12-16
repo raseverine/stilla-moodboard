@@ -1,9 +1,10 @@
 # Extension « Ajouter à Stilla » (Chrome et Safari)
 
 Clic droit sur une image, n'importe quel site › **Ajouter à Stilla** › un de vos boards :
-l'image y est posée en arrière-plan, et l'icône Stilla affiche ✓. **Nouveau board…** demande
-juste un nom. La liste des boards se met à jour chaque fois que l'app Stilla est ouverte
-dans le navigateur.
+l'image y est posée en arrière-plan, sans ouvrir d'onglet, et l'icône Stilla affiche ✓ (ou ! en cas
+d'échec). **Nouveau board (nom de la page)** crée un board nommé comme la page, renommable ensuite.
+La liste est celle du compte connecté à Stilla (backend Odoo), relue au démarrage, à chaque ouverture
+de l'app et après chaque ajout. Déconnecté, le menu propose « Se connecter à Stilla… ».
 
 ## Installer (sans passer par le Chrome Web Store)
 

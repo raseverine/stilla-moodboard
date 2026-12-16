@@ -42,7 +42,11 @@ function AuthGate() {
   }, []);
   if (error) return <div className="page"><p className="label">Serveur injoignable : {error}</p></div>;
   if (state === undefined) return <div className="page"><p className="label">Chargement…</p></div>;
-  if (!state.user) return <Login signupOpen={state.signupOpen} onUser={(user) => setState({ ...state, user })} />;
+  if (!state.user) {
+    // Tells the browser extension to stop offering this account's boards.
+    window.postMessage({ type: 'stilla-signed-out' }, location.origin);
+    return <Login signupOpen={state.signupOpen} onUser={(user) => setState({ ...state, user })} />;
+  }
   // From « Mot de passe » on the boards list.
   if (hash === '#/mot-de-passe') return <SetPassword onDone={() => { location.hash = '#/'; }} />;
   return <Studio key={state.user.id} />;
@@ -59,11 +63,26 @@ function Studio() {
 
   useEffect(() => { loadBoards().then(setBoards).catch((e) => setError(e.message)); }, []);
 
+  // The browser extension added a photo in the background: take the server's version of
+  // every board, except those with changes not yet saved here.
+  useEffect(() => {
+    const on = (e: MessageEvent) => {
+      if (e.source !== window || e.data?.type !== 'stilla-reload') return;
+      loadBoards().then((fresh) => {
+        const mine = latest.current.filter((b) => dirty.current.has(b.id));
+        const next = [...mine, ...fresh.filter((b) => !dirty.current.has(b.id))];
+        latest.current = next;
+        setBoards(next);
+      }).catch(() => {});
+    };
+    addEventListener('message', on);
+    return () => removeEventListener('message', on);
+  }, []);
+
   // Let the browser extension list the boards in its right-click menu.
   const boardList = JSON.stringify((boards ?? []).map((b) => ({ id: b.id, name: b.name })));
   useEffect(() => {
     if (!boards) return;
-    localStorage.setItem('stilla-boards', boardList);
     window.postMessage({ type: 'stilla-boards', boards: JSON.parse(boardList) }, location.origin);
   }, [boardList]); // eslint-disable-line react-hooks/exhaustive-deps
 

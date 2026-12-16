@@ -16,8 +16,7 @@ export default function BoardList({ boards, onCreate }: { boards: Board[]; onCre
       <header className="bar label">
         <span>Stilla · Studio</span>
         <span>Boards{online && <> · <button className="label" onClick={() => {
-          localStorage.removeItem('stilla-boards');
-          window.postMessage({ type: 'stilla-boards', boards: [] }, location.origin);
+          window.postMessage({ type: 'stilla-signed-out' }, location.origin);
           logout().finally(() => location.reload());
         }}>Déconnexion</button> · <a className="label" href="#/mot-de-passe">Mot de passe</a></>}</span>
         <span>{today} · {String(boards.length).padStart(2, '0')} boards</span>
