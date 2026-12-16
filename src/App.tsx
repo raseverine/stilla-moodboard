@@ -6,7 +6,7 @@ import type { Board } from './types';
 import BoardList from './BoardList';
 import BoardView from './BoardView';
 import SharedView from './SharedView';
-import Login from './Login';
+import Login, { SetPassword } from './Login';
 import ClipView from './ClipView';
 import type { Item } from './types';
 
@@ -30,13 +30,22 @@ export default function App() {
 
 function AuthGate() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [recovery, setRecovery] = useState(false);
+  const hash = useHash();
   useEffect(() => {
     supabase!.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = supabase!.auth.onAuthStateChange((_e, s) => setSession(s));
+    const { data } = supabase!.auth.onAuthStateChange((e, s) => {
+      if (e === 'PASSWORD_RECOVERY') setRecovery(true);
+      setSession(s);
+    });
     return () => data.subscription.unsubscribe();
   }, []);
   if (session === undefined) return <div className="page"><p className="label">Chargement…</p></div>;
   if (!session) return <Login />;
+  // After « Mot de passe oublié », or from « Mot de passe » on the boards list.
+  if (recovery || hash === '#/mot-de-passe') {
+    return <SetPassword onDone={() => { setRecovery(false); location.hash = '#/'; }} />;
+  }
   return <Studio key={session.user.id} />;
 }
 

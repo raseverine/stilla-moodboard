@@ -19,7 +19,7 @@ export default function BoardList({ boards, onCreate }: { boards: Board[]; onCre
           localStorage.removeItem('stilla-boards');
           window.postMessage({ type: 'stilla-boards', boards: [] }, location.origin);
           supabase!.auth.signOut();
-        }}>Déconnexion</button></>}</span>
+        }}>Déconnexion</button> · <a className="label" href="#/mot-de-passe">Mot de passe</a></>}</span>
         <span>{today} · {String(boards.length).padStart(2, '0')} boards</span>
         <button className="end" onClick={onCreate}>+ Nouveau board</button>
       </header>
