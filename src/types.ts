@@ -1,5 +1,7 @@
 export type Base = { id: string; x: number; y: number; w: number; h: number; z: number };
-export type PhotoItem = Base & { type: 'photo'; blobId: string };
+/** Part of the image that is shown, as fractions of its full width and height. */
+export type Crop = { x: number; y: number; w: number; h: number };
+export type PhotoItem = Base & { type: 'photo'; blobId: string; crop?: Crop };
 export type NoteItem = Base & { type: 'note'; text: string };
 export type PaletteItem = Base & { type: 'palette'; label: string; colors: string[] };
 /** A titled frame. Moving it moves everything that sits fully inside it. */

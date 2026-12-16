@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { nanoid } from 'nanoid';
-import type { Board, Item, PhotoItem, Shape } from './types';
+import type { Board, Item, Shape } from './types';
 import { contentCount, isShape, shapesOf } from './types';
 import Links from './Links';
 import { imageUrl, deleteImage } from './store';
 import { extractPalette } from './colors';
 import { imageUrlFrom, photoFromBlob, photoFromUrl } from './photos';
+import PhotoImg from './PhotoImg';
+import CropTool, { applyCrop, cropForRatio, fullBox } from './CropTool';
+import type { Crop } from './types';
+import { GRID, align, distribute, snapMove, snapResize, unionBox } from './layout';
+import type { AlignMode, Box, Guide } from './layout';
 import { online } from './store';
 import SharePanel from './SharePanel';
 
@@ -23,7 +28,20 @@ type Props = { board: Board; onChange: (b: Board) => void; onDelete: () => void;
 export default function BoardView({ board, onChange, onDelete, saved }: Props) {
   const stage = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  // Selected items. Most tools work on a single one (`selected`); alignment needs several.
+  const [sel, setSel] = useState<string[]>([]);
+  const selected = sel.length === 1 ? sel[0] : null;
+  const setSelected = (id: string | null) => setSel(id ? [id] : []);
+  const toggleSel = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  // Magnetic grid, remembered on this device.
+  const [grid, setGridState] = useState(() => localStorage.getItem('stilla-grid') === '1');
+  const gridRef = useRef(grid);
+  const setGrid = (g: boolean) => { gridRef.current = g; setGridState(g); localStorage.setItem('stilla-grid', g ? '1' : '0'); };
+  const [guides, setGuides] = useState<Guide[]>([]);
+  // On touch screens (no Shift key): each tap adds to or removes from the selection.
+  const [multi, setMulti] = useState(false);
+  const [marquee, setMarquee] = useState<Box | null>(null);
+  const [cropping, setCropping] = useState<{ id: string; rect: Crop; ratio: number | null } | null>(null);
   const [zoom, setZoomState] = useState(1);
   const zoomRef = useRef(1);
   const setZoom = (z: number) => { zoomRef.current = z; setZoomState(z); };
@@ -147,12 +165,48 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
     addPalette(colors, 'Palette · Photo ' + String(n).padStart(2, '0'), selectedItem);
   };
 
-  const removeItem = (id: string) => {
-    const it = boardRef.current.items.find((i) => i.id === id);
-    if (it?.type === 'photo') deleteImage(it.blobId);
+  const removeItems = (ids: string[]) => {
+    const gone = new Set(ids);
+    boardRef.current.items.forEach((it) => { if (gone.has(it.id) && it.type === 'photo') deleteImage(it.blobId); });
     // An arrow goes with either of its ends.
-    setItems((items) => items.filter((i) => i.id !== id && !(i.type === 'link' && (i.from === id || i.to === id))));
-    setSelected(null);
+    setItems((items) => items.filter((i) => !gone.has(i.id) && !(i.type === 'link' && (gone.has(i.from) || gone.has(i.to)))));
+    setSel([]);
+  };
+  const removeItem = (id: string) => removeItems([id]);
+
+  /** Everything that sits fully inside a section moves with it. */
+  const carriedBy = (s: Shape, skip: Set<string>) => s.type !== 'section' ? [] : shapesOf(boardRef.current.items)
+    .filter((o) => !skip.has(o.id) && o.type !== 'section' && o.x >= s.x && o.y >= s.y && o.x + o.w <= s.x + s.w && o.y + o.h <= s.y + s.h);
+
+  /** Moves shapes to new positions, taking along what their sections contain. */
+  const moveTo = (pos: Map<string, { x: number; y: number }>) => {
+    const deltas = new Map<string, { dx: number; dy: number }>();
+    const ids = new Set(pos.keys());
+    for (const s of shapesOf(boardRef.current.items)) {
+      const p = pos.get(s.id);
+      if (!p) continue;
+      const d = { dx: p.x - s.x, dy: p.y - s.y };
+      deltas.set(s.id, d);
+      carriedBy(s, ids).forEach((o) => { if (!deltas.has(o.id)) deltas.set(o.id, d); });
+    }
+    setItems((items) => items.map((o) => {
+      const d = deltas.get(o.id);
+      return d && isShape(o) ? { ...o, x: Math.round(o.x + d.dx), y: Math.round(o.y + d.dy) } : o;
+    }));
+  };
+  const selShapes = () => shapesOf(boardRef.current.items).filter((s) => sel.includes(s.id));
+  const doAlign = (mode: AlignMode) => moveTo(align(selShapes(), mode));
+  const doDistribute = (axis: 'x' | 'y') => moveTo(distribute(selShapes(), axis));
+
+  // Crop
+  const startCrop = () => {
+    if (selectedItem?.type !== 'photo') return;
+    setCropping({ id: selectedItem.id, rect: selectedItem.crop ?? { x: 0, y: 0, w: 1, h: 1 }, ratio: null });
+  };
+  const cropItem = cropping ? board.items.find((i) => i.id === cropping.id) : undefined;
+  const finishCrop = (apply: boolean) => {
+    if (apply && cropping && cropItem?.type === 'photo') patch(cropItem.id, applyCrop(cropItem, cropping.rect));
+    setCropping(null);
   };
 
   // Keyboard: delete the selection, Escape to deselect.
@@ -160,8 +214,21 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
     const on = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t.closest('input, textarea, [contenteditable]')) return;
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selected) { e.preventDefault(); removeItem(selected); }
-      if (e.key === 'Escape') { setSelected(null); setLinkFrom(null); }
+      if (cropping) {
+        if (e.key === 'Enter') { e.preventDefault(); finishCrop(true); }
+        if (e.key === 'Escape') finishCrop(false);
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sel.length) { e.preventDefault(); removeItems(sel); }
+      if (e.key === 'Escape') { setSel([]); setLinkFrom(null); }
+      // Arrows nudge the selection by 1 (or by a grid step with Shift).
+      const step = e.shiftKey ? (gridRef.current ? GRID : 10) : 1;
+      const dir = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+      if (dir && sel.length) {
+        e.preventDefault();
+        moveTo(new Map(selShapes().map((s) => [s.id, { x: s.x + dir[0], y: s.y + dir[1] }])));
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === 'a') { e.preventDefault(); setSel(shapesOf(boardRef.current.items).map((s) => s.id)); }
     };
     addEventListener('keydown', on);
     return () => removeEventListener('keydown', on);
@@ -188,41 +255,57 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
    * pixels, so a plain click still reaches what is under it (e.g. a palette color).
    */
   const startGesture = (e: React.PointerEvent, it: Shape, mode: 'move' | 'resize', lenient = false) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || cropping) return;
     e.stopPropagation();
     if (linkFrom !== null) { e.preventDefault(); pickForLink(it.id); return; }
+    // Shift (or Cmd) + click adds to or removes from the selection.
+    if (mode === 'move' && (e.shiftKey || e.metaKey || multi)) { e.preventDefault(); toggleSel(it.id); return; }
     if (!lenient) e.preventDefault();
-    setSelected(it.id);
+    const all = shapesOf(boardRef.current.items);
+    // Dragging one of several selected items moves them all.
+    const group = mode === 'move' && sel.length > 1 && sel.includes(it.id) ? all.filter((o) => sel.includes(o.id)) : [it];
+    if (group.length === 1) setSelected(it.id);
     if (it.type !== 'section' && it.z < topZ() - 1) patch(it.id, { z: topZ() });
     const start = toWorld(e.clientX, e.clientY);
     const orig = { x: it.x, y: it.y, w: it.w, h: it.h };
-    // A section carries along everything that sits fully inside it.
-    const carried = mode === 'move' && it.type === 'section'
-      ? shapesOf(boardRef.current.items).filter((o) => o.id !== it.id && o.type !== 'section'
-          && o.x >= it.x && o.y >= it.y && o.x + o.w <= it.x + it.w && o.y + o.h <= it.y + it.h)
-        .map((o) => ({ id: o.id, x: o.x, y: o.y }))
-      : [];
+    const ids = new Set(group.map((g) => g.id));
+    const moving = [...group, ...group.flatMap((g) => carriedBy(g, ids))];
+    const origins = new Map(moving.map((o) => [o.id, { x: o.x, y: o.y }]));
+    const movingIds = new Set(origins.keys());
+    // What the moved items can stick to: everything else (sections only by their edges).
+    const others = all.filter((o) => !movingIds.has(o.id));
+    const box0 = unionBox(group);
     const ratio = it.w / it.h;
     let moved = !lenient;
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== e.pointerId || pinching.current) return;
       const p = toWorld(ev.clientX, ev.clientY);
-      const dx = p.x - start.x, dy = p.y - start.y;
+      let dx = p.x - start.x, dy = p.y - start.y;
       if (!moved) {
         if (Math.hypot(dx, dy) * zoomRef.current < 5) return;
         moved = true;
         (document.activeElement as HTMLElement | null)?.blur();
       }
+      const magnet = !ev.altKey; // Alt (Option) turns snapping off for this move
+      const threshold = 6 / zoomRef.current;
       if (mode === 'move') {
-        const moves = new Map<string, { x: number; y: number }>([[it.id, orig], ...carried.map((c) => [c.id, c] as [string, { x: number; y: number }])]);
+        if (magnet) {
+          const snap = snapMove({ ...box0, x: box0.x + dx, y: box0.y + dy }, others, threshold, gridRef.current);
+          dx += snap.dx; dy += snap.dy;
+          setGuides(snap.guides);
+        } else setGuides([]);
         setItems((items) => items.map((o) => {
-          const m = moves.get(o.id);
+          const m = origins.get(o.id);
           return m && isShape(o) ? { ...o, x: Math.round(m.x + dx), y: Math.round(m.y + dy) } : o;
         }));
       }
       else {
-        const w = Math.max(80, orig.w + dx);
-        const h = it.type === 'photo' ? w / ratio : Math.max(it.type === 'palette' ? 110 : 60, orig.h + dy);
+        let w = Math.max(80, orig.w + dx);
+        let h = it.type === 'photo' ? w / ratio : Math.max(it.type === 'palette' ? 110 : 60, orig.h + dy);
+        if (magnet) {
+          const snap = snapResize({ x: orig.x, y: orig.y, w, h }, others, threshold, gridRef.current, it.type === 'photo' ? ratio : undefined);
+          if (snap.w >= 80) { w = snap.w; h = snap.h; setGuides(snap.guides); }
+        } else setGuides([]);
         patch(it.id, { w: Math.round(w), h: Math.round(h) });
       }
     };
@@ -231,6 +314,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
       removeEventListener('pointermove', move);
       removeEventListener('pointerup', up);
       removeEventListener('pointercancel', up);
+      setGuides([]);
       if (lenient && moved) {
         // Swallow the click that follows a drag, so it doesn't open a color picker.
         const stop = (ev: MouseEvent) => { ev.preventDefault(); ev.stopPropagation(); };
@@ -241,6 +325,36 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
     addEventListener('pointermove', move);
     addEventListener('pointerup', up);
     addEventListener('pointercancel', up);
+  };
+
+  /** Mouse drag on the empty canvas draws a selection frame. */
+  const startMarquee = (e: React.PointerEvent) => {
+    const add = e.shiftKey || e.metaKey;
+    const base = add ? sel : [];
+    const a = toWorld(e.clientX, e.clientY);
+    let box: Box | null = null;
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
+      const b = toWorld(ev.clientX, ev.clientY);
+      if (!box && Math.hypot(b.x - a.x, b.y - a.y) * zoomRef.current < 4) return;
+      box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+      setMarquee(box);
+    };
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+      setMarquee(null);
+      if (!box) { if (!add) setSel([]); return; }
+      const m = box;
+      // Touching an item selects it; a section only when the frame holds all of it.
+      const hit = shapesOf(boardRef.current.items).filter((o) => o.type === 'section'
+        ? o.x >= m.x && o.y >= m.y && o.x + o.w <= m.x + m.w && o.y + o.h <= m.y + m.h
+        : o.x < m.x + m.w && o.x + o.w > m.x && o.y < m.y + m.h && o.y + o.h > m.y);
+      setSel([...new Set([...base, ...hit.map((o) => o.id)])]);
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
   };
 
   const pickForLink = (id: string) => {
@@ -374,13 +488,54 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
         </button>
         <button onClick={extract} disabled={selectedItem?.type !== 'photo'}
           title={selectedItem?.type === 'photo' ? '' : 'Sélectionner une photo d’abord'}>Extraire couleurs</button>
+        <button onClick={startCrop} disabled={selectedItem?.type !== 'photo' || !!cropping}
+          title={selectedItem?.type === 'photo' ? 'Ou double-clic sur la photo' : 'Sélectionner une photo d’abord'}>Recadrer</button>
+        <button className="touch-only" onClick={() => { setMulti(!multi); if (multi) setSel([]); }} aria-pressed={multi}>Sélection multiple</button>
+        <button onClick={() => setGrid(!grid)} aria-pressed={grid}
+          title="Les éléments s’accrochent à la grille. Alt pendant le déplacement : pas d’aimant.">Grille</button>
         <input ref={fileInput} type="file" accept="image/*" multiple hidden
           onChange={(e) => { const c = viewCenter(); addPhotos(Array.from(e.target.files ?? []), { x: c.x - 180, y: c.y - 120 }); e.target.value = ''; }} />
       </div>
+      {cropping && cropItem?.type === 'photo' ? (
+        <div className="selbar label" role="toolbar" aria-label="Recadrer">
+          <span className="dim2">Recadrer</span>
+          {([['Libre', null], ['Original', fullBox(cropItem).w / fullBox(cropItem).h], ['1:1', 1], ['4:5', 4 / 5], ['3:2', 3 / 2], ['16:9', 16 / 9]] as [string, number | null][]).map(([label, r]) => (
+            <button key={label} aria-pressed={cropping.ratio === r}
+              onClick={() => setCropping({ ...cropping, ratio: r, rect: cropForRatio(cropItem, cropping.rect, r) })}>{label}</button>
+          ))}
+          <button onClick={() => setCropping({ ...cropping, rect: { x: 0, y: 0, w: 1, h: 1 }, ratio: null })}>Tout</button>
+          <span className="selbar-end">
+            <button onClick={() => finishCrop(false)}>Annuler</button>
+            <button onClick={() => finishCrop(true)}><u>Valider</u></button>
+          </span>
+        </div>
+      ) : sel.length > 1 && (
+        <div className="selbar label" role="toolbar" aria-label="Aligner la sélection">
+          <span className="dim2">{sel.length} sélectionnés</span>
+          <span className="dim2">Aligner</span>
+          <button onClick={() => doAlign('left')}>Gauche</button>
+          <button onClick={() => doAlign('center')}>Centre</button>
+          <button onClick={() => doAlign('right')}>Droite</button>
+          <button onClick={() => doAlign('top')}>Haut</button>
+          <button onClick={() => doAlign('middle')}>Milieu</button>
+          <button onClick={() => doAlign('bottom')}>Bas</button>
+          <span className="dim2">Répartir</span>
+          <button onClick={() => doDistribute('x')} disabled={sel.length < 3} title={sel.length < 3 ? 'Sélectionner au moins 3 éléments' : ''}>Horizontalement</button>
+          <button onClick={() => doDistribute('y')} disabled={sel.length < 3} title={sel.length < 3 ? 'Sélectionner au moins 3 éléments' : ''}>Verticalement</button>
+          <span className="selbar-end"><button onClick={() => removeItems(sel)}>Retirer</button></span>
+        </div>
+      )}
       <div style={{ position: 'relative', flex: 1, display: 'flex', minHeight: 0 }}>
       {sharing && <SharePanel board={board} onChange={onChange} onClose={() => setSharing(false)} />}
       <div ref={stage} className="stage"
-        onPointerDown={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('world')) { setSelected(null); setLinkFrom(null); } }}
+        onPointerDown={(e) => {
+          const t = e.target as HTMLElement;
+          if (!(t === e.currentTarget || t.classList.contains('world'))) return;
+          if (cropping) { finishCrop(true); return; }
+          setLinkFrom(null);
+          if (e.pointerType === 'mouse' && e.button === 0 && linkFrom === null) startMarquee(e);
+          else setSel([]);
+        }}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
@@ -391,7 +546,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
           if (url) addFromUrl(url, { x: p.x - 100, y: p.y - 100 });
         }}>
         <div style={{ width: WORLD_W * zoom, height: WORLD_H * zoom }}>
-          <div className="world" style={{ width: WORLD_W, height: WORLD_H, transform: `scale(${zoom})` }}>
+          <div className={'world' + (grid ? ' grid' : '')} style={{ width: WORLD_W, height: WORLD_H, transform: `scale(${zoom})` }}>
             {board.items.length === 0 && (
               <p className="body empty" style={{ left: Math.max(20, (stage.current?.clientWidth ?? 800) / 2 - 200) / zoom }}>
                 {isSmall() ? 'Ajouter des photos avec « + Photo ».' : 'Glisser des photos ici depuis votre ordinateur ou un autre onglet, ou les coller avec Ctrl+V.'}
@@ -400,18 +555,20 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
             <Links items={board.items} width={WORLD_W} height={WORLD_H} selected={selected}
               onSelect={(id) => { setLinkFrom(null); setSelected(id); }} />
             {shapesOf(board.items).map((it) => (
-              <div key={it.id} className={'item item-' + it.type + (it.id === selected ? ' sel' : '') + (it.id === linkFrom ? ' link-start' : '')}
-                style={{ left: it.x, top: it.y, width: it.w, height: it.h, zIndex: it.type === 'section' ? 1 + it.z % 1000 : 2000 + it.z }}
+              <div key={it.id} className={'item item-' + it.type + (sel.includes(it.id) ? ' sel' : '') + (it.id === linkFrom ? ' link-start' : '')}
+                style={{ left: it.x, top: it.y, width: it.w, height: it.h, zIndex: it.type === 'section' ? 1 + it.z % 1000 : 2000 + it.z,
+                  visibility: cropping?.id === it.id ? 'hidden' : undefined }}
+                onDoubleClick={it.type === 'photo' ? () => setCropping({ id: it.id, rect: it.crop ?? { x: 0, y: 0, w: 1, h: 1 }, ratio: null }) : undefined}
                 onPointerDown={it.type === 'photo' || it.type === 'section' ? (e) => startGesture(e, it, 'move')
                   : it.type === 'palette' ? (e) => startGesture(e, it, 'move', true)
-                  : (e) => { if (linkFrom !== null) startGesture(e, it, 'move'); else setSelected(it.id); }}>
+                  : (e) => { if (linkFrom !== null || e.shiftKey || e.metaKey || multi) startGesture(e, it, 'move'); else setSelected(it.id); }}>
                 {it.type === 'section' && (
                   <input className="section-title label" value={it.title} aria-label="Titre de la section"
                     size={Math.max(6, it.title.length)}
                     onPointerDown={(e) => { if (linkFrom === null) e.stopPropagation(); }}
                     onChange={(e) => patch(it.id, { title: e.target.value })} />
                 )}
-                {it.type === 'photo' && <Photo item={it} />}
+                {it.type === 'photo' && <PhotoImg id={it.blobId} crop={it.crop} fallback={<span className="label ph">Photo</span>} />}
                 {it.type === 'note' && (
                   <>
                     <div className="grip label" onPointerDown={(e) => startGesture(e, it, 'move')}>Note</div>
@@ -442,7 +599,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
                     </div>
                   </>
                 )}
-                {it.id === selected && linkFrom === null && (
+                {it.id === selected && linkFrom === null && !cropping && (
                   <>
                     <span className="handle" onPointerDown={(e) => startGesture(e, it, 'resize')} aria-hidden="true" />
                     <button className="remove label" onPointerDown={(e) => e.stopPropagation()} onClick={() => removeItem(it.id)}>Retirer</button>
@@ -450,6 +607,14 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
                 )}
               </div>
             ))}
+            {guides.map((g, i) => (
+              <span key={i} className="guide" style={{ left: g.x1, top: g.y1, width: Math.max(g.x2 - g.x1, 1 / zoom), height: Math.max(g.y2 - g.y1, 1 / zoom) }} />
+            ))}
+            {marquee && <span className="marquee" style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h, borderWidth: 1 / zoom }} />}
+            {cropping && cropItem?.type === 'photo' && (
+              <CropTool item={cropItem} rect={cropping.rect} ratio={cropping.ratio} zoom={zoom}
+                onChange={(rect) => setCropping((c) => c && { ...c, rect })} />
+            )}
             {selectedItem?.type === 'link' && (() => {
               const a = shapesOf(board.items).find((s) => s.id === selectedItem.from);
               const b = shapesOf(board.items).find((s) => s.id === selectedItem.to);
@@ -466,10 +631,4 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
       </div>
     </div>
   );
-}
-
-function Photo({ item }: { item: PhotoItem }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => { imageUrl(item.blobId).then(setUrl); }, [item.blobId]);
-  return url ? <img src={url} alt="" draggable={false} /> : <span className="label ph">Photo</span>;
 }

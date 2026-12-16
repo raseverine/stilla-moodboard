@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { Item, PhotoItem, Shape, SharedBoard } from './types';
 import { contentCount, shapesOf } from './types';
 import Links from './Links';
-import { loadShared, sharedApprove, sharedComment, imageUrl } from './store';
+import { loadShared, sharedApprove, sharedComment } from './store';
+import PhotoImg from './PhotoImg';
 
 /** What a client sees from a share link: the board, read-only, with comments and approval. */
 export default function SharedView({ token }: { token: string }) {
@@ -110,7 +111,7 @@ function StaticBoard({ items, onOpen }: { items: Item[]; onOpen: (photoId: strin
             style={{ left: it.x - minX, top: it.y - minY, width: it.w, height: it.h, cursor: it.type === 'photo' ? 'zoom-in' : 'default' }}
             onClick={it.type === 'photo' ? () => onOpen(it.id) : undefined}>
             {it.type === 'section' && <span className="section-title label">{it.title}</span>}
-            {it.type === 'photo' && <StaticPhoto id={it.blobId} />}
+            {it.type === 'photo' && <PhotoImg id={it.blobId} crop={it.crop} />}
             {it.type === 'note' && <><div className="label grip">Note</div><p className="body note-text">{it.text}</p></>}
             {it.type === 'palette' && (
               <>
@@ -128,10 +129,11 @@ function StaticBoard({ items, onOpen }: { items: Item[]; onOpen: (photoId: strin
   );
 }
 
-function StaticPhoto({ id }: { id: string }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => { imageUrl(id).then(setUrl); }, [id]);
-  return url ? <img src={url} alt="" /> : null;
+/** Largest box of this aspect ratio that fits the viewer. */
+function frame(ratio: number): React.CSSProperties {
+  const maxW = innerWidth - 32, maxH = innerHeight - 110;
+  const w = Math.min(maxW, maxH * ratio);
+  return { width: w, height: w / ratio };
 }
 
 /** Photos in reading order: top to bottom, then left to right. */
@@ -170,7 +172,9 @@ function Viewer({ photos, index, onIndex, onClose }: { photos: PhotoItem[]; inde
         <button className="label" onClick={onClose}>Fermer</button>
       </header>
       <div className="viewer-img" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-        <StaticPhoto key={photo.id} id={photo.blobId} />
+        <span className="viewer-frame" style={frame(photo.w / photo.h)}>
+          <PhotoImg key={photo.id} id={photo.blobId} crop={photo.crop} />
+        </span>
       </div>
     </div>
   );
@@ -199,7 +203,7 @@ function StackBoard({ items, onOpen }: { items: Item[]; onOpen: (photoId: string
             <div key={it.id} className={'stack-item stack-' + it.type}>
               {it.type === 'photo' && (
                 <button className="stack-photo" style={{ aspectRatio: `${it.w} / ${it.h}` }} onClick={() => onOpen(it.id)} aria-label="Voir la photo en grand">
-                  <StaticPhoto id={it.blobId} />
+                  <PhotoImg id={it.blobId} crop={it.crop} />
                 </button>
               )}
               {it.type === 'note' && <><div className="label">Note</div><p className="body note-text">{it.text}</p></>}
