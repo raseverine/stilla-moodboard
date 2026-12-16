@@ -565,7 +565,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
             title="Note pour le studio, affichée en mode Plateau, jamais montrée au client">Note interne</button>
           <span className="selbar-end"><button onClick={() => removeItem(selectedItem.id)}>Retirer</button></span>
         </div>
-      ) : sel.length > 1 && (
+      ) : sel.length > 1 ? (
         <div className="selbar label" role="toolbar" aria-label="Aligner la sélection">
           <span className="dim2">{sel.length} sélectionnés</span>
           <span className="dim2">Aligner</span>
@@ -580,6 +580,9 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
           <button onClick={() => doDistribute('y')} disabled={sel.length < 3} title={sel.length < 3 ? 'Sélectionner au moins 3 éléments' : ''}>Verticalement</button>
           <span className="selbar-end"><button onClick={() => removeItems(sel)}>Retirer</button></span>
         </div>
+      ) : (
+        // Keeps the bar's height when nothing is selected, so the canvas never jumps.
+        <div className="selbar label selbar-idle" aria-hidden="true" />
       )}
       <div className={'board-body' + (linkFrom !== null ? ' linking' : '')}>
       <ToolRail

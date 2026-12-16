@@ -175,9 +175,11 @@ input, textarea { font: inherit; color: inherit; background: transparent; border
 }
 .guide { position: absolute; z-index: 9000; background: var(--ink); pointer-events: none; }
 .marquee { position: absolute; z-index: 9000; border: 1px solid var(--ink); background: rgba(28, 28, 30, .05); pointer-events: none; }
-.selbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; min-height: 40px; padding: 4px 40px; border-bottom: 1px solid var(--line); }
+.selbar { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; align-items: center; gap: 6px 18px; height: 41px; box-sizing: border-box; padding: 0 40px; border-bottom: 1px solid var(--line); }
 .selbar button { min-height: 32px; }
 .selbar button[aria-pressed='true'] { text-decoration: underline; }
+.selbar > * { flex: none; }
+.selbar-idle { background: transparent; }
 .selbar-end { margin-left: auto; display: inline-flex; gap: 18px; }
 .toolbar button[aria-pressed='true'] { text-decoration: underline; }
 
