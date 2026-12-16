@@ -4,6 +4,7 @@ import { contentCount, shapesOf } from './types';
 import Links from './Links';
 import { loadShared, sharedApprove, sharedComment } from './store';
 import PhotoImg from './PhotoImg';
+import { StaticTodo } from './Todo';
 
 /** What a client sees from a share link: the board, read-only, with comments and approval. */
 export default function SharedView({ token }: { token: string }) {
@@ -113,6 +114,7 @@ function StaticBoard({ items, onOpen }: { items: Item[]; onOpen: (photoId: strin
             {it.type === 'section' && <span className="section-title label">{it.title}</span>}
             {it.type === 'photo' && <PhotoImg id={it.blobId} crop={it.crop} />}
             {it.type === 'note' && <><div className="label grip">Note</div><p className="body note-text">{it.text}</p></>}
+            {it.type === 'todo' && <StaticTodo item={it} />}
             {it.type === 'palette' && (
               <>
                 <div className="label grip">{it.label}</div>
@@ -207,6 +209,7 @@ function StackBoard({ items, onOpen }: { items: Item[]; onOpen: (photoId: string
                 </button>
               )}
               {it.type === 'note' && <><div className="label">Note</div><p className="body note-text">{it.text}</p></>}
+              {it.type === 'todo' && <StaticTodo item={it} />}
               {it.type === 'palette' && (
                 <>
                   <div className="label">{it.label}</div>

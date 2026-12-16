@@ -9,6 +9,8 @@ import { imageUrlFrom, photoFromBlob, photoFromUrl } from './photos';
 import PhotoImg from './PhotoImg';
 import CropTool, { applyCrop, cropForRatio, fullBox } from './CropTool';
 import type { Crop } from './types';
+import { todoHeight } from './types';
+import { TodoCard } from './Todo';
 import { GRID, align, distribute, snapMove, snapResize, unionBox } from './layout';
 import type { AlignMode, Box, Guide } from './layout';
 import { online } from './store';
@@ -128,6 +130,17 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
     const it: Item = { id: nanoid(10), type: 'note', text: '', ...at, w: 280, h: 140, z: topZ() };
     setItems((items) => [...items, it]);
     setSelected(it.id);
+  };
+
+  const addTodo = (drop?: { x: number; y: number }) => {
+    const c = drop ?? viewCenter();
+    const h = todoHeight(1);
+    const at = drop ? { x: Math.round(c.x - 140), y: Math.round(c.y - h / 2) } : freeSpot(c.x - 140, c.y - h / 2, 280, h);
+    const it: Item = { id: nanoid(10), type: 'todo', title: 'À faire', tasks: [{ id: nanoid(8), text: '', done: false }], ...at, w: 280, h, z: topZ() };
+    setItems((items) => [...items, it]);
+    setSelected(it.id);
+    // Ready to type the first task.
+    setTimeout(() => (document.querySelector(`[data-id="${it.id}"] .task input`) as HTMLInputElement | null)?.focus(), 50);
   };
 
   const addSection = (drop?: { x: number; y: number }) => {
@@ -304,7 +317,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
       }
       else {
         let w = Math.max(80, orig.w + dx);
-        let h = it.type === 'photo' ? w / ratio : Math.max(it.type === 'palette' ? 110 : 60, orig.h + dy);
+        let h = it.type === 'photo' ? w / ratio : it.type === 'todo' ? orig.h : Math.max(it.type === 'palette' ? 110 : 60, orig.h + dy);
         if (magnet) {
           const snap = snapResize({ x: orig.x, y: orig.y, w, h }, others, threshold, gridRef.current, it.type === 'photo' ? ratio : undefined);
           if (snap.w >= 80) { w = snap.w; h = snap.h; setGuides(snap.guides); }
@@ -528,6 +541,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
       <ToolRail
         tools={[
           { id: 'note', label: 'Note', glyph: glyphs.note, onClick: () => addNote(), place: 'note' },
+          { id: 'todo', label: 'À faire', glyph: glyphs.todo, onClick: () => addTodo(), place: 'todo' },
           { id: 'arrow', label: 'Flèche', glyph: glyphs.arrow, pressed: linkFrom !== null,
             onClick: () => setLinkFrom(linkFrom === null ? '' : null), title: 'Relier deux éléments' },
           { id: 'palette', label: 'Palette', glyph: glyphs.palette, onClick: () => addPalette(), place: 'palette' },
@@ -545,6 +559,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
           if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) return false;
           const at = toWorld(cx, cy);
           if (kind === 'note') addNote(at);
+          if (kind === 'todo') addTodo(at);
           if (kind === 'palette') addPalette(undefined, undefined, undefined, at);
           if (kind === 'section') addSection(at);
           return true;
@@ -579,7 +594,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
             <Links items={board.items} width={WORLD_W} height={WORLD_H} selected={selected}
               onSelect={(id) => { setLinkFrom(null); setSelected(id); }} />
             {shapesOf(board.items).map((it) => (
-              <div key={it.id} className={'item item-' + it.type + (sel.includes(it.id) ? ' sel' : '') + (it.id === linkFrom ? ' link-start' : '')}
+              <div key={it.id} data-id={it.id} className={'item item-' + it.type + (sel.includes(it.id) ? ' sel' : '') + (it.id === linkFrom ? ' link-start' : '')}
                 style={{ left: it.x, top: it.y, width: it.w, height: it.h, zIndex: it.type === 'section' ? 1 + it.z % 1000 : 2000 + it.z,
                   visibility: cropping?.id === it.id ? 'hidden' : undefined }}
                 onDoubleClick={it.type === 'photo' ? () => setCropping({ id: it.id, rect: it.crop ?? { x: 0, y: 0, w: 1, h: 1 }, ratio: null }) : undefined}
@@ -593,6 +608,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
                     onChange={(e) => patch(it.id, { title: e.target.value })} />
                 )}
                 {it.type === 'photo' && <PhotoImg id={it.blobId} crop={it.crop} fallback={<span className="label ph">Photo</span>} />}
+                {it.type === 'todo' && <TodoCard item={it} onChange={(p) => patch(it.id, p)} grip={(e) => startGesture(e, it, 'move')} />}
                 {it.type === 'note' && (
                   <>
                     <div className="grip label" onPointerDown={(e) => startGesture(e, it, 'move')}>Note</div>

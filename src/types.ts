@@ -3,11 +3,15 @@ export type Base = { id: string; x: number; y: number; w: number; h: number; z: 
 export type Crop = { x: number; y: number; w: number; h: number };
 export type PhotoItem = Base & { type: 'photo'; blobId: string; crop?: Crop };
 export type NoteItem = Base & { type: 'note'; text: string };
+export type Task = { id: string; text: string; done: boolean };
+/** A checklist. Its height follows the number of tasks. */
+export type TodoItem = Base & { type: 'todo'; title: string; tasks: Task[] };
+export const todoHeight = (n: number) => 44 + Math.max(1, n) * 30 + 34;
 export type PaletteItem = Base & { type: 'palette'; label: string; colors: string[] };
 /** A titled frame. Moving it moves everything that sits fully inside it. */
 export type SectionItem = Base & { type: 'section'; title: string };
 /** Everything placed on the canvas. */
-export type Shape = PhotoItem | NoteItem | PaletteItem | SectionItem;
+export type Shape = PhotoItem | NoteItem | PaletteItem | SectionItem | TodoItem;
 /** An arrow from one shape to another. It has no position of its own. */
 export type LinkItem = { id: string; type: 'link'; from: string; to: string };
 export type Item = Shape | LinkItem;
