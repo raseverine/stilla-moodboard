@@ -191,23 +191,32 @@ async function addToBoard(base, clip, boardId) {
     const scale = Math.min(1, 360 / Math.max(w, h));
     const size = { w: Math.round(w * scale), h: Math.round(h * scale) };
 
-    const { boards } = await api('/boards');
-    let board = boards.find((b) => b.id === boardId);
-    if (!board) {
-      if (boardId !== 'new') throw Object.assign(new Error('Board introuvable'), { status: 404 });
-      const name = (clip.title || 'Nouveau board').slice(0, 60);
-      board = { id: rid(10), name, items: [], share_token: null, share_mode: 'comment' };
+    const newId = rid(10);
+    const item = { id: rid(10), type: 'photo', blobId, ...size, z: 1 };
+    let board;
+    // Someone may be editing the board right now: on a conflict, take their version and try again.
+    for (let attempt = 0; ; attempt++) {
+      const { boards } = await api('/boards');
+      board = boards.find((b) => b.id === boardId) || (boardId === 'new' ? boards.find((b) => b.id === newId) : null);
+      if (!board) {
+        if (boardId !== 'new') throw Object.assign(new Error('Board introuvable'), { status: 404 });
+        board = { id: newId, name: (clip.title || 'Nouveau board').slice(0, 60), items: [], share_token: null, share_mode: 'comment', version: null };
+      }
+      const shapes = board.items.filter((i) => typeof i.x === 'number' && typeof i.w === 'number' && i.id !== item.id);
+      item.x = shapes.length ? Math.round(Math.max(...shapes.map((s) => s.x + s.w)) + 40) : 200;
+      item.y = shapes.length ? Math.round(Math.min(...shapes.map((s) => s.y))) : 200;
+      item.z = Math.max(0, ...shapes.map((s) => s.z || 0)) + 1;
+      try {
+        await api('/boards/save', json({
+          id: board.id, name: board.name, items: [...board.items.filter((i) => i.id !== item.id), item],
+          share_token: board.share_token, share_mode: board.share_mode, updated_at: new Date().toISOString(),
+          base_version: board.version ?? null,
+        }));
+        break;
+      } catch (e) {
+        if (e.status !== 409 || attempt >= 3) throw e;
+      }
     }
-    const shapes = board.items.filter((i) => typeof i.x === 'number' && typeof i.w === 'number');
-    const at = shapes.length
-      ? { x: Math.max(...shapes.map((s) => s.x + s.w)) + 40, y: Math.min(...shapes.map((s) => s.y)) }
-      : { x: 200, y: 200 };
-    const z = Math.max(0, ...shapes.map((s) => s.z || 0)) + 1;
-    const item = { id: rid(10), type: 'photo', blobId, x: Math.round(at.x), y: Math.round(at.y), ...size, z };
-    await api('/boards/save', json({
-      id: board.id, name: board.name, items: [...board.items, item],
-      share_token: board.share_token, share_mode: board.share_mode, updated_at: new Date().toISOString(),
-    }));
     return { ok: true, board: board.name };
   } catch (e) {
     return { ok: false, status: e.status || 0, error: String(e.message || e) };

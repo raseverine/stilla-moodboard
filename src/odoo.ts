@@ -11,7 +11,8 @@ export type User = { id: number; name: string; email: string };
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) { super(message); this.status = status; }
+  data: Record<string, unknown>;
+  constructor(message: string, status: number, data: Record<string, unknown> = {}) { super(message); this.status = status; this.data = data; }
 }
 
 /** Fired when Odoo answers that the session has ended, so the app can show the login page. */
@@ -22,7 +23,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const data = await res.json().catch(() => ({ error: `Erreur ${res.status}` }));
   if (!res.ok) {
     if (res.status === 401 && path !== '/login' && path !== '/password') dispatchEvent(new Event(SESSION_LOST));
-    throw new ApiError(data.error || `Erreur ${res.status}`, res.status);
+    throw new ApiError(data.error || `Erreur ${res.status}`, res.status, data);
   }
   return data as T;
 }

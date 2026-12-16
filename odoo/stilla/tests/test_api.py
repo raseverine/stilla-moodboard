@@ -128,3 +128,53 @@ class TestStillaApi(HttpCase):
         self.env['ir.config_parameter'].sudo().set_param('stilla.signup_open', '0')
         self.assertEqual(self.signup('hal@example.com')[0], 403)
         self.assertFalse(self.call('/stilla/api/session')[1]['signup_open'])
+
+    def test_07_collaborate(self):
+        self.signup('ida@example.com')
+        self.call('/stilla/api/boards/save', {'id': 'board-col', 'name': 'Studio', 'items': [{'id': 'a'}],
+                                               'share_token': 'tok_col_12345', 'share_mode': 'comment'})
+        # Invite someone without an account: pending, email queued.
+        st, r = self.call('/stilla/api/boards/board-col/members', {'email': 'Jo@Example.com'})
+        self.assertEqual(st, 200, r)
+        self.assertEqual(r['board']['members'], [{'email': 'jo@example.com', 'name': None, 'state': 'pending'}])
+        mail = self.env['mail.mail'].sudo().search([('email_to', '=', 'jo@example.com')])
+        self.assertEqual(len(mail), 1)
+        self.assertIn('#/b/board-col', mail.body_html)
+        self.assertEqual(self.call('/stilla/api/boards/board-col/members', {'email': 'jo@example.com'})[0], 409)
+        self.call('/stilla/api/logout', {})
+        # Signing up with that address gives access.
+        self.signup('jo@example.com')
+        boards = self.call('/stilla/api/boards')[1]['boards']
+        self.assertEqual([(b['id'], b['role'], b['owner_name'], b['share_token']) for b in boards],
+                         [('board-col', 'editor', 'Test', None)])
+        v = boards[0]['version']
+        # The collaborator edits the content, but not the sharing settings.
+        st, r = self.call('/stilla/api/boards/save', {'id': 'board-col', 'name': 'Studio 2', 'items': [{'id': 'a'}, {'id': 'b'}],
+                                                       'share_token': None, 'share_mode': 'read', 'base_version': v})
+        self.assertEqual(st, 200, r)
+        self.assertEqual(r['board']['version'], v + 1)
+        board = self.env['stilla.board'].search([('key', '=', 'board-col')])
+        self.assertEqual((board.name, board.share_token, board.share_mode), ('Studio 2', 'tok_col_12345', 'comment'))
+        # An outdated save is refused with the current board, to merge.
+        st, r = self.call('/stilla/api/boards/save', {'id': 'board-col', 'name': 'x', 'items': [], 'base_version': v})
+        self.assertEqual(st, 409)
+        self.assertEqual(r['board']['version'], v + 1)
+        # Only the owner invites.
+        self.assertEqual(self.call('/stilla/api/boards/board-col/members', {'email': 'kim@example.com'})[0], 403)
+        # Discussion: the collaborator writes under their name; the client link sees it.
+        st, r = self.call('/stilla/api/boards/board-col/reply', {'body': 'Je prends la lumière'})
+        self.assertEqual(st, 200, r)
+        self.assertEqual([(c['author'], c['from_owner']) for c in r['comments']], [('Test', True)])
+        shared = self.call('/stilla/api/s/tok_col_12345')[1]['board']
+        self.assertEqual([c['body'] for c in shared['comments']], ['Je prends la lumière'])
+        # Leaving the board.
+        self.assertEqual(self.call('/stilla/api/boards/delete', {'id': 'board-col'})[0], 200)
+        self.assertTrue(board.exists())
+        self.assertEqual(self.call('/stilla/api/boards')[1]['boards'], [])
+        self.call('/stilla/api/logout', {})
+        # Invite an existing account: active at once; removing takes access away.
+        self.call('/stilla/api/login', {'email': 'ida@example.com', 'password': 'motdepasse1'})
+        r = self.call('/stilla/api/boards/board-col/members', {'email': 'jo@example.com'})[1]
+        self.assertEqual(r['board']['members'][0]['state'], 'active')
+        r = self.call('/stilla/api/boards/board-col/members/remove', {'email': 'jo@example.com'})[1]
+        self.assertEqual(r['board']['members'], [])

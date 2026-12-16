@@ -500,7 +500,9 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
           <span>{Math.round(zoom * 100)} %</span>
           <button onClick={() => changeZoom(1)} aria-label="Zoomer">+</button>
           <button onClick={fit} title="Tout voir">Ajuster</button>
-          <button onClick={() => { if (confirm('Supprimer ce board et ses photos ?')) onDelete(); }}>Supprimer</button>
+          {board.role === 'editor'
+            ? <button onClick={() => { if (confirm(`Quitter ce board ? ${board.ownerName ?? 'Son propriétaire'} pourra vous réinviter.`)) onDelete(); }}>Quitter</button>
+            : <button onClick={() => { if (confirm('Supprimer ce board et ses photos ?')) onDelete(); }}>Supprimer</button>}
           <button onClick={() => { document.documentElement.requestFullscreen?.().catch(() => {}); setShooting(true); }} title="Plein écran pour le shooting">Plateau</button>
           <button onClick={() => setSharing(!sharing)} disabled={!online}
             title={online ? '' : 'Le partage demande la version en ligne'}>Partager</button>

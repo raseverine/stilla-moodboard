@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { loadBoards, saveBoard, deleteBoard, newBoard, deleteImage, online } from './store';
+import { loadBoards, loadBoard, saveBoard, deleteBoard, newBoard, deleteImage, online, merge } from './store';
 import * as api from './odoo';
 import type { Board } from './types';
 import BoardList from './BoardList';
@@ -92,7 +92,19 @@ function Studio() {
     try {
       for (const id of ids) {
         const b = latest.current.find((x) => x.id === id);
-        if (b) await saveBoard(b, latest.current);
+        if (!b) continue;
+        const server = await saveBoard(b, latest.current);
+        if (!server) continue;
+        // Keep the server's version number; if others' edits were merged in, take them too,
+        // on top of anything typed here while saving.
+        const now = latest.current.find((x) => x.id === id);
+        if (!now) continue;
+        const merged = JSON.stringify(server.items) !== JSON.stringify(b.items);
+        const items = merged ? merge(server.items, b.items, now.items) : now.items;
+        const next = latest.current.map((x) => (x.id === id ? { ...now, items, version: server.version, members: server.members } : x));
+        latest.current = next;
+        setBoards(next);
+        if (merged && now.items !== b.items) dirty.current.add(id);
       }
       setSaved(dirty.current.size === 0);
       setError(null);
@@ -112,6 +124,26 @@ function Studio() {
       timer.current = window.setTimeout(flush, 400);
     }
   };
+
+  // A board shared with collaborators: pick up their changes every few seconds.
+  const openId = hash.match(/^#\/b\/([\w-]+)/)?.[1];
+  const openBoard = openId ? boards?.find((b) => b.id === openId) : undefined;
+  const collaborative = !!openBoard && online && (openBoard.role === 'editor' || (openBoard.members?.length ?? 0) > 0);
+  useEffect(() => {
+    if (!collaborative || !openId) return;
+    const tick = window.setInterval(async () => {
+      if (dirty.current.has(openId) || document.hidden) return;
+      try {
+        const fresh = await loadBoard(openId);
+        const cur = latest.current.find((b) => b.id === openId);
+        if (!cur || dirty.current.has(openId) || (fresh.version ?? 0) <= (cur.version ?? 0)) return;
+        const next = latest.current.map((b) => (b.id === openId ? { ...fresh, updatedAt: cur.updatedAt } : b));
+        latest.current = next;
+        setBoards(next);
+      } catch { /* offline for a moment: try again next time */ }
+    }, 4000);
+    return () => clearInterval(tick);
+  }, [collaborative, openId]);
 
   if (!boards) return <div className="page"><p className="label">{error ?? 'Chargement…'}</p></div>;
   latest.current = boards;
@@ -135,7 +167,8 @@ function Studio() {
     location.hash = '#/';
     try {
       await deleteBoard(id, rest);
-      b?.items.forEach((it) => it.type === 'photo' && deleteImage(it.blobId));
+      // A collaborator only leaves the board: its photos stay for the others.
+      if (b?.role !== 'editor') b?.items.forEach((it) => it.type === 'photo' && deleteImage(it.blobId));
     } catch (e) { setError((e as Error).message); }
   };
 

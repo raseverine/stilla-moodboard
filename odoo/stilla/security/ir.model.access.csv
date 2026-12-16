@@ -5,3 +5,5 @@ access_photo_stilla,stilla.photo photographe,model_stilla_photo,group_stilla_use
 access_board_user,stilla.board interne,model_stilla_board,base.group_user,1,1,1,1
 access_comment_user,stilla.comment interne,model_stilla_comment,base.group_user,1,1,1,1
 access_photo_user,stilla.photo interne,model_stilla_photo,base.group_user,1,1,1,1
+access_member_stilla,stilla.member photographe,model_stilla_member,group_stilla_user,1,1,1,1
+access_member_user,stilla.member interne,model_stilla_member,base.group_user,1,1,1,1

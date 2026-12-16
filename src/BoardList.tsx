@@ -32,7 +32,10 @@ export default function BoardList({ boards, onCreate }: { boards: Board[]; onCre
               <span>{contentCount(b.items)} éléments</span>
             </span>
             <span className="choice">{b.name}</span>
-            <span className="label">{b.shareToken ? (b.approvedAt ? 'Partagé · Approuvé' : 'Partagé') : 'Privé'}</span>
+            <span className="label">{b.role === 'editor' ? `Partagé par ${b.ownerName ?? '…'}`
+              : [b.shareToken ? (b.approvedAt ? 'Lien client · Approuvé' : 'Lien client') : '',
+                 b.members?.length ? `${b.members.length} collaborateur${b.members.length > 1 ? 's' : ''}` : '']
+                .filter(Boolean).join(' · ') || 'Privé'}</span>
           </a>
         ))}
         <button className="thumb-new choice" onClick={onCreate}>+ Nouveau board</button>

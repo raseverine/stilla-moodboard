@@ -13,6 +13,7 @@ import functools
 import json
 import logging
 import re
+from markupsafe import escape
 
 from odoo import fields, http
 from odoo.exceptions import AccessDenied, AccessError, UserError, ValidationError
@@ -30,6 +31,12 @@ class ApiError(Exception):
     def __init__(self, message, status=400):
         super().__init__(message)
         self.status = status
+
+
+class ConflictError(Exception):
+    def __init__(self, board):
+        super().__init__('conflict')
+        self.board = board
 
 
 def _reply(data, status=200):
@@ -51,6 +58,8 @@ def endpoint(login=False, write=False):
                 return _reply(fn(*args, **kw))
             except ApiError as e:
                 return _reply({'error': str(e)}, e.status)
+            except ConflictError as e:
+                return _reply({'error': 'Modifié ailleurs entre-temps.', 'board': e.board}, 409)
             except AccessDenied:
                 return _reply({'error': 'Courriel ou mot de passe incorrect.'}, 401)
             except AccessError:
@@ -125,7 +134,16 @@ class StillaApi(http.Controller):
             request.session.logout(keep_db=True)
             raise ApiError('Ce compte utilise la double authentification : se connecter sur erp.biinome.app.', 403)
         request.update_env(user=request.session.uid)
+        self._claim_invitations()
         return _me()
+
+    def _claim_invitations(self):
+        """Boards someone was invited to before having an account become theirs to edit."""
+        user = request.env.user
+        emails = {e for e in ((user.email or '').strip().lower(), (user.login or '').strip().lower()) if e}
+        if emails:
+            pending = request.env['stilla.member'].sudo().search([('email', 'in', list(emails)), ('user_id', '=', False)])
+            pending.write({'user_id': user.id})
 
     @http.route('/stilla/api/logout', type='http', auth='public', methods=['POST'], csrf=False)
     @endpoint(write=True)
@@ -184,21 +202,32 @@ class StillaApi(http.Controller):
 
     # --------------------------------------------------------------- tableaux
 
-    def _boards(self):
-        # Rules already limit to own boards, except for administrators: filter explicitly.
-        return request.env['stilla.board'].search([('owner_id', '=', request.env.uid)])
+    def _mine(self):
+        # Own boards and boards shared for editing. Rules already say this, except for
+        # administrators, who see everything in the ERP: filter explicitly.
+        uid = request.env.uid
+        return ['|', ('owner_id', '=', uid), ('member_ids.user_id', '=', uid)]
 
-    def _board(self, key):
-        board = request.env['stilla.board'].search(
-            [('key', '=', _key(key)), ('owner_id', '=', request.env.uid)], limit=1)
+    def _boards(self):
+        return request.env['stilla.board'].search(self._mine())
+
+    def _board(self, key, owner=False):
+        board = request.env['stilla.board'].search([('key', '=', _key(key))] + self._mine(), limit=1)
         if not board:
             raise ApiError('Tableau introuvable.', 404)
+        if owner and board.owner_id != request.env.user:
+            raise ApiError('Seul le propriétaire du board peut faire cela.', 403)
         return board
 
     @http.route('/stilla/api/boards', type='http', auth='public', methods=['GET'], csrf=False, readonly=True)
     @endpoint(login=True)
     def boards(self):
         return {'boards': [b._to_api() for b in self._boards()]}
+
+    @http.route('/stilla/api/boards/<string:key>', type='http', auth='public', methods=['GET'], csrf=False, readonly=True)
+    @endpoint(login=True)
+    def board_get(self, key):
+        return {'board': self._board(key)._to_api()}
 
     @http.route('/stilla/api/boards/save', type='http', auth='public', methods=['POST'], csrf=False)
     @endpoint(login=True, write=True)
@@ -210,21 +239,27 @@ class StillaApi(http.Controller):
             raise ApiError('Contenu invalide.')
         if len(json.dumps(items)) > MAX_ITEMS_BYTES:
             raise ApiError('Tableau trop lourd.', 413)
-        token = data.get('share_token') or False
-        if token:
-            _key(token)
         vals = {
             'name': (data.get('name') or 'Sans titre')[:200],
             'items': items,
-            'share_token': token,
-            'share_mode': 'read' if data.get('share_mode') == 'read' else 'comment',
             'client_updated_at': _parse_dt(data.get('updated_at')) or fields.Datetime.now(),
         }
         existing = request.env['stilla.board'].sudo().search([('key', '=', key)], limit=1)
-        if existing and existing.owner_id != request.env.user:
+        board = existing and request.env['stilla.board'].search([('id', '=', existing.id)] + self._mine())
+        if existing and not board:
             raise ApiError('Tableau introuvable.', 404)
-        if existing:
-            board = existing.with_env(request.env)
+        if not board or board.owner_id == request.env.user:
+            # Sharing settings belong to the owner; collaborators only edit the content.
+            token = data.get('share_token') or False
+            if token:
+                _key(token)
+            vals.update(share_token=token, share_mode='read' if data.get('share_mode') == 'read' else 'comment')
+        if board:
+            base = data.get('base_version')
+            if base is not None and base != board.version:
+                # Someone else saved in between: the app merges its changes and tries again.
+                raise ConflictError(board._to_api())
+            vals['version'] = board.version + 1
             board.write(vals)
         else:
             board = request.env['stilla.board'].create({**vals, 'key': key, 'owner_id': request.env.uid})
@@ -233,8 +268,55 @@ class StillaApi(http.Controller):
     @http.route('/stilla/api/boards/delete', type='http', auth='public', methods=['POST'], csrf=False)
     @endpoint(login=True, write=True)
     def board_delete(self):
-        self._board(_body().get('id')).unlink()
+        board = self._board(_body().get('id'))
+        if board.owner_id == request.env.user:
+            board.unlink()
+        else:
+            # A collaborator "deleting" a board only leaves it.
+            board.sudo().member_ids.filtered(lambda m: m.user_id == request.env.user).unlink()
         return {'ok': True}
+
+    @http.route('/stilla/api/boards/<string:key>/members', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(login=True, write=True)
+    def board_invite(self, key):
+        board = self._board(key, owner=True)
+        email = (_body().get('email') or '').strip().lower()
+        if not EMAIL_RE.match(email):
+            raise ApiError('Adresse courriel invalide.')
+        me = request.env.user
+        if email in {(me.email or '').lower(), me.login.lower()}:
+            raise ApiError('C’est votre propre adresse.')
+        if board.sudo().member_ids.filtered(lambda m: m.email == email):
+            raise ApiError('Cette personne collabore déjà sur ce board.', 409)
+        user = request.env['res.users'].sudo().search(['|', ('login', '=ilike', email), ('email', '=ilike', email)], limit=1)
+        request.env['stilla.member'].sudo().create({'board_id': board.id, 'email': email, 'user_id': user.id or False})
+        self._send_invitation(board, email, has_account=bool(user))
+        return {'board': board._to_api()}
+
+    @http.route('/stilla/api/boards/<string:key>/members/remove', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(login=True, write=True)
+    def board_uninvite(self, key):
+        board = self._board(key, owner=True)
+        email = (_body().get('email') or '').strip().lower()
+        board.sudo().member_ids.filtered(lambda m: m.email == email).unlink()
+        return {'board': board._to_api()}
+
+    def _send_invitation(self, board, email, has_account):
+        ICP = request.env['ir.config_parameter'].sudo()
+        app = ICP.get_param('stilla.app_url', 'https://inspiration.biinome.app').rstrip('/')
+        inviter = request.env.user.name
+        name = escape(board.name or 'Mood board')
+        link = f'{app}/#/b/{board.key}'
+        how = ('Connectez-vous avec cette adresse pour l’ouvrir.' if has_account
+               else 'Créez votre compte Stilla avec cette adresse (« Créer un compte »), le board sera dans votre liste.')
+        body = (f'<p>Bonjour,</p><p>{escape(inviter)} vous invite à collaborer sur le mood board « {name} ».</p>'
+                f'<p><a href="{link}">{link}</a></p><p>{how}</p><p>Stilla</p>')
+        request.env['mail.mail'].sudo().create({
+            'subject': f'{inviter} vous invite sur « {board.name or "Mood board"} »',
+            'email_to': email,
+            'body_html': body,
+            'auto_delete': True,
+        })
 
     @http.route('/stilla/api/boards/<string:key>/comments', type='http', auth='public',
                 methods=['GET'], csrf=False, readonly=True)
@@ -249,8 +331,11 @@ class StillaApi(http.Controller):
         if not 1 <= len(body) <= 2000:
             raise ApiError('Message vide ou trop long.')
         board = self._board(key)
-        request.env['stilla.comment'].create({'board_id': board.id, 'author': 'Studio', 'from_owner': True, 'body': body})
-        return {'ok': True}
+        request.env['stilla.comment'].create({
+            'board_id': board.id, 'author': request.env.user.name or 'Studio', 'from_owner': True,
+            'author_id': request.env.uid, 'body': body,
+        })
+        return {'comments': [c._to_api() for c in board.comment_ids.sorted('id')]}
 
     # ----------------------------------------------------------------- photos
 

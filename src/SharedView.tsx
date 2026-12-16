@@ -16,7 +16,12 @@ export default function SharedView({ token }: { token: string }) {
   const [viewing, setViewing] = useState<number | null>(null);
 
   const reload = () => loadShared(token).then(setBoard).catch((e) => setError(e.message));
-  useEffect(() => { reload(); }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    reload();
+    // The discussion is live: the studio's answers show up on their own.
+    const t = window.setInterval(() => { if (!document.hidden) loadShared(token).then(setBoard).catch(() => {}); }, 5000);
+    return () => clearInterval(t);
+  }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (board === undefined) return <div className="page"><p className="label">{error ?? 'Chargement…'}</p></div>;
   if (!board) return <div className="page"><p className="body hint">Ce lien n’existe pas ou n’est plus partagé.</p></div>;
@@ -54,7 +59,7 @@ export default function SharedView({ token }: { token: string }) {
       {viewing !== null && <Viewer photos={photosOf(board.items)} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />}
       {error && <p className="label" role="alert">{error}</p>}
       <section className="client-grid">
-        <div className="label">Commentaires · {String(board.comments.length).padStart(2, '0')}</div>
+        <div className="label">Discussion · {String(board.comments.length).padStart(2, '0')}</div>
         <div className="span3">
           {board.comments.map((c) => (
             <div key={c.id} className="comment">
@@ -62,7 +67,7 @@ export default function SharedView({ token }: { token: string }) {
               <span className="body">{c.body}</span>
             </div>
           ))}
-          {board.comments.length === 0 && <p className="body dim2">Aucun commentaire pour l’instant.</p>}
+          {board.comments.length === 0 && <p className="body dim2">Aucun message pour l’instant.</p>}
           {canComment && (
             <>
               <form onSubmit={send} className="comment-form">
@@ -71,7 +76,7 @@ export default function SharedView({ token }: { token: string }) {
                   <input id="who" className="field choice" value={author} onChange={(e) => setAuthor(e.target.value)} maxLength={80} />
                 </div>
                 <div className="grow">
-                  <label htmlFor="com" className="label">Votre commentaire</label>
+                  <label htmlFor="com" className="label">Votre message</label>
                   <input id="com" className="field choice" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={2000} />
                 </div>
                 <button type="submit" className="choice" disabled={busy || !draft.trim()}>Envoyer</button>

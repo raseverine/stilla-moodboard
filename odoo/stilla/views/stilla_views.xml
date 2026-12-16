@@ -7,6 +7,7 @@
             <list>
                 <field name="name"/>
                 <field name="owner_id"/>
+                <field name="member_ids" widget="many2many_tags" optional="show" string="Collaborateurs"/>
                 <field name="item_count"/>
                 <field name="share_mode" optional="hide"/>
                 <field name="share_token" string="Partagé" widget="boolean" optional="show"/>
@@ -37,12 +38,21 @@
                         </group>
                     </group>
                     <notebook>
-                        <page string="Commentaires du client">
+                        <page string="Collaborateurs">
+                            <field name="member_ids">
+                                <list editable="bottom">
+                                    <field name="email"/>
+                                    <field name="user_id"/>
+                                    <field name="state"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Discussion">
                             <field name="comment_ids">
                                 <list editable="bottom">
                                     <field name="create_date" string="Date"/>
                                     <field name="author"/>
-                                    <field name="from_owner"/>
+                                    <field name="from_owner" string="Studio"/>
                                     <field name="body"/>
                                 </list>
                             </field>

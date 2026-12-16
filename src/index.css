@@ -78,6 +78,13 @@ input, textarea { font: inherit; color: inherit; background: transparent; border
 /* Share panel */
 .share-panel { position: absolute; right: 0; top: 0; bottom: 0; width: 440px; max-width: 100%; z-index: 100000; background: var(--bg); border-top: 1px solid var(--ink); border-left: 1px solid var(--line); padding: 14px 20px 20px; overflow: auto; }
 .share-panel h2 { margin: 0; font-size: 30px; line-height: 33px; font-weight: 400; text-transform: uppercase; }
+.share-section { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 12px; }
+.share-head { margin: 0 0 8px; color: var(--ink); }
+.member { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 14px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.member .body { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat { max-height: 320px; overflow: auto; margin-top: 8px; }
+.chat-msg { display: grid; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.chat-msg.studio .label { color: var(--ink); }
 .choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .choices button { text-align: left; min-height: 58px; color: var(--dim2); }
 .choices button[aria-pressed='true'] { color: var(--ink); text-decoration: underline; }

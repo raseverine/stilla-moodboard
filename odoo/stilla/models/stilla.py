@@ -21,7 +21,10 @@ class StillaBoard(models.Model):
         [('read', 'Lecture'), ('comment', 'Commentaires')], 'Mode du lien', required=True, default='comment')
     approved_at = fields.Datetime('Approuvé le')
     client_updated_at = fields.Datetime('Modifié le', default=fields.Datetime.now)
-    comment_ids = fields.One2many('stilla.comment', 'board_id', 'Commentaires')
+    comment_ids = fields.One2many('stilla.comment', 'board_id', 'Discussion')
+    member_ids = fields.One2many('stilla.member', 'board_id', 'Collaborateurs')
+    # Bumped on every save, so two people editing the same board never overwrite each other.
+    version = fields.Integer('Version', default=1, readonly=True)
     share_url = fields.Char('Lien client', compute='_compute_share_url')
 
     _key_unique = models.Constraint('UNIQUE(key)', "Cet identifiant de tableau existe déjà.")
@@ -37,13 +40,20 @@ class StillaBoard(models.Model):
         for board in self:
             board.share_url = f"{base.rstrip('/')}/#/s/{board.share_token}" if board.share_token else False
 
-    def _to_api(self):
+    def _to_api(self, user=None):
         self.ensure_one()
+        user = user or self.env.user
+        owner = self.owner_id == user
+        board = self.sudo()
         return {
             'id': self.key,
             'name': self.name,
             'items': self.items or [],
-            'share_token': self.share_token or None,
+            'version': self.version,
+            'role': 'owner' if owner else 'editor',
+            'owner_name': board.owner_id.name,
+            'members': [m._to_api() for m in board.member_ids.sorted('id')],
+            'share_token': (self.share_token or None) if owner else None,
             'share_mode': self.share_mode,
             'approved_at': _iso(self.approved_at),
             'created_at': _iso(self.create_date),
@@ -66,6 +76,29 @@ class StillaBoard(models.Model):
         }
 
 
+class StillaMember(models.Model):
+    _name = 'stilla.member'
+    _description = 'Stilla — collaborateur'
+    _rec_name = 'email'
+    _order = 'id'
+
+    board_id = fields.Many2one('stilla.board', 'Tableau', required=True, index=True, ondelete='cascade')
+    email = fields.Char('Courriel', required=True, index=True)
+    user_id = fields.Many2one('res.users', 'Compte', index=True, ondelete='cascade')
+    state = fields.Selection([('pending', 'Invitation envoyée'), ('active', 'Actif')], compute='_compute_state', store=True)
+
+    _board_email_unique = models.Constraint('UNIQUE(board_id, email)', 'Cette personne collabore déjà sur ce tableau.')
+
+    @api.depends('user_id')
+    def _compute_state(self):
+        for m in self:
+            m.state = 'active' if m.user_id else 'pending'
+
+    def _to_api(self):
+        self.ensure_one()
+        return {'email': self.email, 'name': self.user_id.name or None, 'state': self.state}
+
+
 class StillaComment(models.Model):
     _name = 'stilla.comment'
     _description = 'Stilla — commentaire'
@@ -73,7 +106,9 @@ class StillaComment(models.Model):
 
     board_id = fields.Many2one('stilla.board', 'Tableau', required=True, index=True, ondelete='cascade')
     author = fields.Char('Auteur', required=True)
+    # True for the studio side (owner or collaborator), False for the client link.
     from_owner = fields.Boolean('Du studio')
+    author_id = fields.Many2one('res.users', 'Compte', ondelete='set null')
     body = fields.Text('Message', required=True)
 
     def _to_api(self):

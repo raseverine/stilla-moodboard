@@ -31,7 +31,15 @@ export type Board = {
   shareToken?: string | null;
   shareMode?: 'read' | 'comment';
   approvedAt?: string | null;
+  /** Server copy this version is based on (online only), to merge with other people's edits. */
+  version?: number;
+  /** 'editor' when someone else shared the board with you to edit it. */
+  role?: 'owner' | 'editor';
+  ownerName?: string;
+  members?: Member[];
 };
+
+export type Member = { email: string; name: string | null; state: 'pending' | 'active' };
 
 export type Comment = { id: number; author: string; from_owner: boolean; body: string; created_at: string };
 export type SharedBoard = { id: string; name: string; items: Item[]; share_mode: 'read' | 'comment'; approved_at: string | null; comments: Comment[] };
