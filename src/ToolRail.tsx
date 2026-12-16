@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 
 /** Things that can be dragged from the rail onto the canvas. */
-export type Placeable = 'note' | 'palette' | 'section';
+export type Placeable = 'note' | 'todo' | 'palette' | 'section';
 
 export type Tool = {
   id: string;
@@ -22,6 +22,7 @@ const G = ({ children }: { children: React.ReactNode }) => (
 
 export const glyphs = {
   note: <G><rect x="4.5" y="5.5" width="19" height="17" /><path d="M8 10.5h12M8 14h12M8 17.5h7" /></G>,
+  todo: <G><rect x="4.5" y="6.5" width="5" height="5" fill="currentColor" /><path d="M12.5 9h11" /><rect x="4.5" y="16.5" width="5" height="5" /><path d="M12.5 19h11" /></G>,
   arrow: <G><path d="M6 22L21.5 6.5" /><path d="M13.5 6.5h8v8" /></G>,
   palette: <G><rect x="3.5" y="9.5" width="5.25" height="9" fill="currentColor" /><rect x="8.75" y="9.5" width="5.25" height="9" fill="currentColor" fillOpacity=".6" /><rect x="14" y="9.5" width="5.25" height="9" fill="currentColor" fillOpacity=".3" /><rect x="19.25" y="9.5" width="5.25" height="9" /></G>,
   section: <G><rect x="3.5" y="7.5" width="21" height="16" strokeDasharray="2 2" /><path d="M3.5 4.5h9" /></G>,
