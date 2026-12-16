@@ -497,7 +497,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
         <span className="count">{contentCount(board.items)} éléments · {busy ? 'Import…' : saved ? 'Enregistré' : 'Enregistrement…'}</span>
         <span className="end gap">
           <button onClick={() => changeZoom(-1)} aria-label="Dézoomer">−</button>
-          <span>{Math.round(zoom * 100)} %</span>
+          <span className="zoom-pct">{Math.round(zoom * 100)}\u00a0%</span>
           <button onClick={() => changeZoom(1)} aria-label="Zoomer">+</button>
           <button onClick={fit} title="Tout voir">Ajuster</button>
           {board.role === 'editor'

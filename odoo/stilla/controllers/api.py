@@ -9,6 +9,11 @@ a browser cannot send either cross-site without a CORS preflight, which
 Odoo does not grant, so a foreign page cannot act with someone's session.
 """
 import base64
+import ipaddress
+import socket
+from urllib.parse import urljoin, urlparse
+
+import requests
 import functools
 import json
 import logging
@@ -101,6 +106,40 @@ def _key(value):
     if not isinstance(value, str) or not KEY_RE.match(value):
         raise ApiError('Identifiant invalide.')
     return value
+
+
+def _download_image(url):
+    """Downloads an image from another website for the app (which the browser may not be
+    allowed to read). Only public http(s) addresses: never the server's own network."""
+    for _hop in range(4):
+        parsed = urlparse(url or '')
+        if parsed.scheme not in ('http', 'https') or not parsed.hostname:
+            raise ApiError('Adresse d’image invalide.')
+        try:
+            infos = socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == 'https' else 80))
+        except socket.gaierror:
+            raise ApiError('Site introuvable.', 404)
+        for info in infos:
+            ip = ipaddress.ip_address(info[4][0])
+            if not ip.is_global:
+                raise ApiError('Adresse d’image refusée.', 403)
+        res = requests.get(url, timeout=10, stream=True, allow_redirects=False,
+                           headers={'User-Agent': 'Mozilla/5.0 (Stilla)', 'Accept': 'image/*'})
+        if res.is_redirect:
+            url = urljoin(url, res.headers.get('Location', ''))
+            continue
+        if res.status_code != 200:
+            raise ApiError(f'Image indisponible ({res.status_code}).', 404)
+        mimetype = (res.headers.get('Content-Type') or '').split(';')[0].strip().lower()
+        if not mimetype.startswith('image/') or 'svg' in mimetype:
+            raise ApiError('Ce n’est pas une image.', 415)
+        content = b''
+        for chunk in res.iter_content(65536):
+            content += chunk
+            if len(content) > MAX_PHOTO_BYTES:
+                raise ApiError('Photo trop lourde (25 Mo maximum).', 413)
+        return content, mimetype
+    raise ApiError('Trop de redirections.')
 
 
 class StillaApi(http.Controller):
@@ -355,6 +394,27 @@ class StillaApi(http.Controller):
             'image': base64.b64encode(content), 'mimetype': mimetype, 'owner_id': request.env.uid,
         })
         return {'id': 'p/' + photo.key}
+
+    @http.route('/stilla/api/photos/import', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(login=True, write=True)
+    def photo_import(self):
+        """Keeps a copy of an image from another site (dropped, pasted or clipped)."""
+        content, mimetype = _download_image(_body().get('url'))
+        photo = request.env['stilla.photo'].create({
+            'image': base64.b64encode(content), 'mimetype': mimetype, 'owner_id': request.env.uid,
+        })
+        return {'id': 'p/' + photo.key}
+
+    @http.route('/stilla/api/photos/remote', type='http', auth='public', methods=['GET'], csrf=False, readonly=True)
+    def photo_remote(self, url=None):
+        """Relays an image kept as a link, so the app can read its pixels (color palette, crop)."""
+        if request.env.user._is_public():
+            return _reply({'error': 'Session expirée : se reconnecter.'}, 401)
+        try:
+            content, mimetype = _download_image(url)
+        except ApiError as e:
+            return _reply({'error': str(e)}, e.status)
+        return request.make_response(content, headers=[('Content-Type', mimetype), ('Cache-Control', 'private, max-age=3600')])
 
     @http.route('/stilla/api/photos/delete', type='http', auth='public', methods=['POST'], csrf=False)
     @endpoint(login=True, write=True)

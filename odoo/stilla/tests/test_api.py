@@ -178,3 +178,11 @@ class TestStillaApi(HttpCase):
         self.assertEqual(r['board']['members'][0]['state'], 'active')
         r = self.call('/stilla/api/boards/board-col/members/remove', {'email': 'jo@example.com'})[1]
         self.assertEqual(r['board']['members'], [])
+
+    def test_08_remote_images_are_guarded(self):
+        self.assertEqual(self.url_open('/stilla/api/photos/remote?url=http://example.com/a.jpg').status_code, 401)
+        self.signup('lou@example.com')
+        for url, status in (('file:///etc/passwd', 400), ('http://127.0.0.1:8069/web/login', 403),
+                            ('http://10.0.0.1/a.jpg', 403), ('http://localhost/a.jpg', 403)):
+            self.assertEqual(self.call('/stilla/api/photos/import', {'url': url})[0], status, url)
+            self.assertEqual(self.url_open('/stilla/api/photos/remote?url=' + url).status_code, status, url)

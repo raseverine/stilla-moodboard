@@ -314,3 +314,4 @@ input, textarea { font: inherit; color: inherit; background: transparent; border
 
 .share-mail { margin-top: 18px; }
 .share-to { text-transform: none; }
+.zoom-pct { white-space: nowrap; min-width: 4.5ch; text-align: center; font-variant-numeric: tabular-nums; }

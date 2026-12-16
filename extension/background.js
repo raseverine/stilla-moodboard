@@ -165,13 +165,13 @@ async function listBoards(base) {
 
 /** Uploads the image and places it to the right of what is on the board ('new' = a new board named after the page). */
 async function addToBoard(base, clip, boardId) {
+  const json = (body) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const api = async (path, init = {}) => {
     const res = await fetch(base + '/stilla/api' + path, { credentials: 'include', ...init });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw Object.assign(new Error(data.error || 'HTTP ' + res.status), { status: res.status });
     return data;
   };
-  const json = (body) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const rid = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (x) => 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[x % 62]).join('');
   try {
     let blob = null;
@@ -187,6 +187,9 @@ async function addToBoard(base, clip, boardId) {
       const form = new FormData();
       form.append('file', blob, 'photo.' + ((blob.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg')));
       blobId = (await api('/photos', { method: 'POST', headers: { 'X-Stilla': '1' }, body: form })).id;
+    } else if (/^https?:/.test(clip.src)) {
+      // The site would not hand the image over: the Stilla server downloads it instead.
+      try { blobId = (await api('/photos/import', json({ url: clip.src }))).id; } catch { /* kept as a link */ }
     }
     const scale = Math.min(1, 360 / Math.max(w, h));
     const size = { w: Math.round(w * scale), h: Math.round(h * scale) };
