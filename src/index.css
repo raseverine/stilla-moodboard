@@ -7,7 +7,7 @@
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; }
 a { color: inherit; text-decoration: none; }
-button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-transform: uppercase; border-radius: 0; }
+button { -webkit-tap-highlight-color: transparent; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-transform: uppercase; border-radius: 0; }
 button:disabled { color: var(--dim); cursor: default; }
 a:hover, button:not(:disabled):hover { opacity: .6; }
 :focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
@@ -156,3 +156,50 @@ input, textarea { font: inherit; color: inherit; background: transparent; border
 .stack-note, .stack-palette { border-top: 1px solid var(--ink); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 .stack-palette .swatches { min-height: 90px; }
 @media (max-width: 700px) { .comment-form .grow { flex-basis: 100%; } .comment-form > button { margin-left: auto; } }
+
+/* Photos (cropped or not) fill their box */
+.crop-box { position: absolute; inset: 0; overflow: hidden; display: block; }
+.crop-box img { width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; -webkit-user-drag: none; }
+.stack-photo { position: relative; }
+.viewer-frame { position: relative; display: block; flex: none; }
+.viewer-frame img { max-width: none !important; max-height: none !important; }
+
+/* Magnetic grid, guides, selection frame */
+.world.grid {
+  background-image:
+    linear-gradient(to right, rgba(142, 144, 148, .28) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(142, 144, 148, .28) 1px, transparent 1px),
+    linear-gradient(to right, rgba(198, 200, 204, .35) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(198, 200, 204, .35) 1px, transparent 1px);
+  background-size: 100px 100px, 100px 100px, 20px 20px, 20px 20px;
+}
+.guide { position: absolute; z-index: 9000; background: var(--ink); pointer-events: none; }
+.marquee { position: absolute; z-index: 9000; border: 1px solid var(--ink); background: rgba(28, 28, 30, .05); pointer-events: none; }
+.selbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; min-height: 40px; padding: 4px 40px; border-bottom: 1px solid var(--line); }
+.selbar button { min-height: 32px; }
+.selbar button[aria-pressed='true'] { text-decoration: underline; }
+.selbar-end { margin-left: auto; display: inline-flex; gap: 18px; }
+.toolbar button[aria-pressed='true'] { text-decoration: underline; }
+
+/* Crop */
+.crop-tool { position: absolute; z-index: 8000; touch-action: none; }
+.crop-faded { position: absolute; inset: 0; opacity: .3; pointer-events: none; }
+.crop-rect { position: absolute; cursor: move; outline: 1px solid var(--ink); }
+.crop-thirds { position: absolute; inset: 0; pointer-events: none;
+  background:
+    linear-gradient(to right, transparent calc(33.33% - .5px), rgba(255,255,255,.7) calc(33.33% - .5px), rgba(255,255,255,.7) calc(33.33% + .5px), transparent calc(33.33% + .5px),
+      transparent calc(66.66% - .5px), rgba(255,255,255,.7) calc(66.66% - .5px), rgba(255,255,255,.7) calc(66.66% + .5px), transparent calc(66.66% + .5px)),
+    linear-gradient(to bottom, transparent calc(33.33% - .5px), rgba(255,255,255,.7) calc(33.33% - .5px), rgba(255,255,255,.7) calc(33.33% + .5px), transparent calc(33.33% + .5px),
+      transparent calc(66.66% - .5px), rgba(255,255,255,.7) calc(66.66% - .5px), rgba(255,255,255,.7) calc(66.66% + .5px), transparent calc(66.66% + .5px)); }
+.crop-handle { position: absolute; background: var(--ink); border: 1px solid var(--bg); box-sizing: border-box; }
+.crop-handle.nw { left: 0; top: 0; cursor: nwse-resize; }
+.crop-handle.ne { left: 100%; top: 0; cursor: nesw-resize; }
+.crop-handle.sw { left: 0; top: 100%; cursor: nesw-resize; }
+.crop-handle.se { left: 100%; top: 100%; cursor: nwse-resize; }
+@media (pointer: coarse) { .crop-handle { transform: scale(1.8); } }
+@media (max-width: 700px) {
+  .selbar { flex-wrap: nowrap; overflow-x: auto; padding: 4px 16px; gap: 16px; scrollbar-width: none; }
+  .selbar > * { flex: none; }
+}
+.touch-only { display: none; }
+@media (pointer: coarse) { .toolbar .touch-only { display: inline-block; } }
