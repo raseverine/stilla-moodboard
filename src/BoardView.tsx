@@ -13,6 +13,8 @@ import { GRID, align, distribute, snapMove, snapResize, unionBox } from './layou
 import type { AlignMode, Box, Guide } from './layout';
 import { online } from './store';
 import SharePanel from './SharePanel';
+import ToolRail, { glyphs } from './ToolRail';
+import type { Placeable } from './ToolRail';
 
 const WORLD_W = 5000;
 const WORLD_H = 4000;
@@ -119,25 +121,26 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
     }
   };
 
-  const addNote = () => {
-    const c = viewCenter();
-    const at = freeSpot(c.x - 140, c.y - 70, 280, 140);
+  // `at`: where it was dropped from the tool rail (its center); otherwise the middle of the view.
+  const addNote = (drop?: { x: number; y: number }) => {
+    const c = drop ?? viewCenter();
+    const at = drop ? { x: Math.round(c.x - 140), y: Math.round(c.y - 70) } : freeSpot(c.x - 140, c.y - 70, 280, 140);
     const it: Item = { id: nanoid(10), type: 'note', text: '', ...at, w: 280, h: 140, z: topZ() };
     setItems((items) => [...items, it]);
     setSelected(it.id);
   };
 
-  const addSection = () => {
-    const c = viewCenter();
+  const addSection = (drop?: { x: number; y: number }) => {
+    const c = drop ?? viewCenter();
     const it: Item = { id: nanoid(10), type: 'section', title: 'Section', x: Math.round(c.x - 300), y: Math.round(c.y - 200), w: 600, h: 400, z: topZ() };
     setItems((items) => [...items, it]);
     setSelected(it.id);
   };
 
-  const addPalette = (colors = ['#1C1C1E', '#5D6066', '#8E9094', '#C6C8CC', '#F2F3F5'], label = 'Palette', near?: Shape) => {
+  const addPalette = (colors = ['#1C1C1E', '#5D6066', '#8E9094', '#C6C8CC', '#F2F3F5'], label = 'Palette', near?: Shape, drop?: { x: number; y: number }) => {
     const w = Math.max(240, colors.length * 64);
-    const c = near ? { x: near.x, y: near.y + near.h + 20 } : viewCenter();
-    const at = freeSpot(near ? c.x : c.x - w / 2, near ? c.y : c.y - 60, w, 120);
+    const c = near ? { x: near.x, y: near.y + near.h + 20 } : drop ?? viewCenter();
+    const at = drop ? { x: Math.round(c.x - w / 2), y: Math.round(c.y - 60) } : freeSpot(near ? c.x : c.x - w / 2, near ? c.y : c.y - 60, w, 120);
     const it: Item = { id: nanoid(10), type: 'palette', label, colors, ...at, w, h: 120, z: topZ() };
     setItems((items) => [...items, it]);
     setSelected(it.id);
@@ -478,24 +481,8 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
             title={online ? '' : 'Le partage demande la version en ligne'}>Partager</button>
         </span>
       </header>
-      <div className={'toolbar' + (linkFrom !== null ? ' linking' : '')} role="toolbar" aria-label="Ajouter sur la toile">
-        <button onClick={() => fileInput.current?.click()}>+ Photo</button>
-        <button onClick={addNote}>+ Note</button>
-        <button onClick={() => addPalette()}>+ Palette</button>
-        <button onClick={addSection}>+ Section</button>
-        <button onClick={() => setLinkFrom(linkFrom === null ? '' : null)} aria-pressed={linkFrom !== null}>
-          {linkFrom === null ? '+ Lien' : linkFrom ? 'Choisir l’arrivée…' : 'Choisir le départ…'}
-        </button>
-        <button onClick={extract} disabled={selectedItem?.type !== 'photo'}
-          title={selectedItem?.type === 'photo' ? '' : 'Sélectionner une photo d’abord'}>Extraire couleurs</button>
-        <button onClick={startCrop} disabled={selectedItem?.type !== 'photo' || !!cropping}
-          title={selectedItem?.type === 'photo' ? 'Ou double-clic sur la photo' : 'Sélectionner une photo d’abord'}>Recadrer</button>
-        <button className="touch-only" onClick={() => { setMulti(!multi); if (multi) setSel([]); }} aria-pressed={multi}>Sélection multiple</button>
-        <button onClick={() => setGrid(!grid)} aria-pressed={grid}
-          title="Les éléments s’accrochent à la grille. Alt pendant le déplacement : pas d’aimant.">Grille</button>
-        <input ref={fileInput} type="file" accept="image/*" multiple hidden
-          onChange={(e) => { const c = viewCenter(); addPhotos(Array.from(e.target.files ?? []), { x: c.x - 180, y: c.y - 120 }); e.target.value = ''; }} />
-      </div>
+      <input ref={fileInput} type="file" accept="image/*" multiple hidden
+        onChange={(e) => { const c = viewCenter(); addPhotos(Array.from(e.target.files ?? []), { x: c.x - 180, y: c.y - 120 }); e.target.value = ''; }} />
       {cropping && cropItem?.type === 'photo' ? (
         <div className="selbar label" role="toolbar" aria-label="Recadrer">
           <span className="dim2">Recadrer</span>
@@ -508,6 +495,18 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
             <button onClick={() => finishCrop(false)}>Annuler</button>
             <button onClick={() => finishCrop(true)}><u>Valider</u></button>
           </span>
+        </div>
+      ) : linkFrom !== null ? (
+        <div className="selbar label" role="status">
+          <span>{linkFrom ? 'Flèche : choisir l’élément d’arrivée' : 'Flèche : choisir l’élément de départ'}</span>
+          <span className="selbar-end"><button onClick={() => setLinkFrom(null)}>Annuler</button></span>
+        </div>
+      ) : selectedItem?.type === 'photo' ? (
+        <div className="selbar label" role="toolbar" aria-label="Photo">
+          <span className="dim2">Photo</span>
+          <button onClick={startCrop} title="Ou double-clic sur la photo">Recadrer</button>
+          <button onClick={extract} disabled={busy}>Extraire les couleurs</button>
+          <span className="selbar-end"><button onClick={() => removeItem(selectedItem.id)}>Retirer</button></span>
         </div>
       ) : sel.length > 1 && (
         <div className="selbar label" role="toolbar" aria-label="Aligner la sélection">
@@ -525,7 +524,32 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
           <span className="selbar-end"><button onClick={() => removeItems(sel)}>Retirer</button></span>
         </div>
       )}
-      <div style={{ position: 'relative', flex: 1, display: 'flex', minHeight: 0 }}>
+      <div className={'board-body' + (linkFrom !== null ? ' linking' : '')}>
+      <ToolRail
+        tools={[
+          { id: 'note', label: 'Note', glyph: glyphs.note, onClick: () => addNote(), place: 'note' },
+          { id: 'arrow', label: 'Flèche', glyph: glyphs.arrow, pressed: linkFrom !== null,
+            onClick: () => setLinkFrom(linkFrom === null ? '' : null), title: 'Relier deux éléments' },
+          { id: 'palette', label: 'Palette', glyph: glyphs.palette, onClick: () => addPalette(), place: 'palette' },
+          { id: 'section', label: 'Section', glyph: glyphs.section, onClick: () => addSection(), place: 'section' },
+          { id: 'image', label: 'Image', glyph: glyphs.image, onClick: () => fileInput.current?.click(), title: 'Ajouter des photos (ou les glisser sur la toile)' },
+        ]}
+        bottom={[
+          { id: 'multi', label: 'Plusieurs', glyph: glyphs.multi, pressed: multi, className: 'touch-only',
+            onClick: () => { setMulti(!multi); if (multi) setSel([]); }, title: 'Sélection multiple' },
+          { id: 'grid', label: 'Grille', glyph: glyphs.grid, pressed: grid, onClick: () => setGrid(!grid),
+            title: 'Les éléments s’accrochent à la grille. Alt pendant le déplacement : pas d’aimant.' },
+        ]}
+        onPlace={(kind: Placeable, cx: number, cy: number) => {
+          const r = stage.current!.getBoundingClientRect();
+          if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) return false;
+          const at = toWorld(cx, cy);
+          if (kind === 'note') addNote(at);
+          if (kind === 'palette') addPalette(undefined, undefined, undefined, at);
+          if (kind === 'section') addSection(at);
+          return true;
+        }} />
+      <div className="stage-wrap">
       {sharing && <SharePanel board={board} onChange={onChange} onClose={() => setSharing(false)} />}
       <div ref={stage} className="stage"
         onPointerDown={(e) => {
@@ -549,7 +573,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
           <div className={'world' + (grid ? ' grid' : '')} style={{ width: WORLD_W, height: WORLD_H, transform: `scale(${zoom})` }}>
             {board.items.length === 0 && (
               <p className="body empty" style={{ left: Math.max(20, (stage.current?.clientWidth ?? 800) / 2 - 200) / zoom }}>
-                {isSmall() ? 'Ajouter des photos avec « + Photo ».' : 'Glisser des photos ici depuis votre ordinateur ou un autre onglet, ou les coller avec Ctrl+V.'}
+                {isSmall() ? 'Ajouter des photos avec l’outil « Image ».' : 'Glisser des photos ici depuis votre ordinateur ou un autre onglet, ou les coller avec Ctrl+V.'}
               </p>
             )}
             <Links items={board.items} width={WORLD_W} height={WORLD_H} selected={selected}
@@ -627,6 +651,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
             })()}
           </div>
         </div>
+      </div>
       </div>
       </div>
     </div>
