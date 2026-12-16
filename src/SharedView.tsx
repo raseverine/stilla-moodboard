@@ -88,7 +88,7 @@ export default function SharedView({ token }: { token: string }) {
 }
 
 /** Lays the board's items out at a scale that fits the page width. */
-function StaticBoard({ items, onOpen }: { items: Item[]; onOpen: (photoId: string) => void }) {
+export function StaticBoard({ items, onOpen }: { items: Item[]; onOpen: (photoId: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(1200);
   useEffect(() => {
@@ -139,7 +139,7 @@ function frame(ratio: number): React.CSSProperties {
 }
 
 /** Photos in reading order: top to bottom, then left to right. */
-function photosOf(items: Item[]): PhotoItem[] {
+export function photosOf(items: Item[]): PhotoItem[] {
   return items.filter((i): i is PhotoItem => i.type === 'photo').sort((a, b) => Math.round(a.y / 80) - Math.round(b.y / 80) || a.x - b.x);
 }
 

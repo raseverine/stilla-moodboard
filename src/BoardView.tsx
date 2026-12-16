@@ -16,6 +16,7 @@ import type { AlignMode, Box, Guide } from './layout';
 import { online } from './store';
 import SharePanel from './SharePanel';
 import ToolRail, { glyphs } from './ToolRail';
+import ShootMode from './ShootMode';
 import type { Placeable } from './ToolRail';
 
 const WORLD_W = 5000;
@@ -58,6 +59,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
   const pinching = useRef(false);
   const [busy, setBusy] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [shooting, setShooting] = useState(false);
   // Link mode: null = off; '' = waiting for the start element; an id = waiting for the end.
   const [linkFrom, setLinkFrom] = useState<string | null>(null);
 
@@ -235,6 +237,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
     const on = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t.closest('input, textarea, [contenteditable]')) return;
+      if (shooting) return; // the shooting mode has its own keys
       if (cropping) {
         if (e.key === 'Enter') { e.preventDefault(); finishCrop(true); }
         if (e.key === 'Escape') finishCrop(false);
@@ -484,6 +487,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
 
   return (
     <div className="board">
+      {shooting && <ShootMode board={board} onChange={onChange} onClose={() => setShooting(false)} />}
       <header className="bar label">
         <a href="#/">← Boards</a>
         <input className="name-input label" aria-label="Nom du board" value={board.name}
@@ -495,6 +499,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
           <button onClick={() => changeZoom(1)} aria-label="Zoomer">+</button>
           <button onClick={fit} title="Tout voir">Ajuster</button>
           <button onClick={() => { if (confirm('Supprimer ce board et ses photos ?')) onDelete(); }}>Supprimer</button>
+          <button onClick={() => { document.documentElement.requestFullscreen?.().catch(() => {}); setShooting(true); }} title="Plein écran pour le shooting">Plateau</button>
           <button onClick={() => setSharing(!sharing)} disabled={!online}
             title={online ? '' : 'Le partage demande la version en ligne'}>Partager</button>
         </span>
