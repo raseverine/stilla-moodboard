@@ -45,7 +45,12 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
   // On touch screens (no Shift key): each tap adds to or removes from the selection.
   const [multi, setMulti] = useState(false);
   const [marquee, setMarquee] = useState<Box | null>(null);
-  const [cropping, setCropping] = useState<{ id: string; rect: Crop; ratio: number | null } | null>(null);
+  // Crop in progress: the kept part, the chosen format (null = free) and its orientation.
+  const [cropping, setCropping] = useState<{ id: string; rect: Crop; ratio: number | null; preset: string | null; portrait: boolean } | null>(null);
+  const beginCrop = (it: Shape) => {
+    if (it.type !== 'photo') return;
+    setCropping({ id: it.id, rect: it.crop ?? { x: 0, y: 0, w: 1, h: 1 }, ratio: null, preset: null, portrait: it.h > it.w });
+  };
   const [zoom, setZoomState] = useState(1);
   const zoomRef = useRef(1);
   const setZoom = (z: number) => { zoomRef.current = z; setZoomState(z); };
@@ -217,7 +222,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
   // Crop
   const startCrop = () => {
     if (selectedItem?.type !== 'photo') return;
-    setCropping({ id: selectedItem.id, rect: selectedItem.crop ?? { x: 0, y: 0, w: 1, h: 1 }, ratio: null });
+    beginCrop(selectedItem);
   };
   const cropItem = cropping ? board.items.find((i) => i.id === cropping.id) : undefined;
   const finishCrop = (apply: boolean) => {
@@ -499,11 +504,41 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
       {cropping && cropItem?.type === 'photo' ? (
         <div className="selbar label" role="toolbar" aria-label="Recadrer">
           <span className="dim2">Recadrer</span>
-          {([['Libre', null], ['Original', fullBox(cropItem).w / fullBox(cropItem).h], ['1:1', 1], ['4:5', 4 / 5], ['3:2', 3 / 2], ['16:9', 16 / 9]] as [string, number | null][]).map(([label, r]) => (
-            <button key={label} aria-pressed={cropping.ratio === r}
-              onClick={() => setCropping({ ...cropping, ratio: r, rect: cropForRatio(cropItem, cropping.rect, r) })}>{label}</button>
-          ))}
-          <button onClick={() => setCropping({ ...cropping, rect: { x: 0, y: 0, w: 1, h: 1 }, ratio: null })}>Tout</button>
+          {(() => {
+            const F = fullBox(cropItem);
+            const natural = F.w / F.h;
+            // Formats are given landscape; Portrait turns them (5:4 → 4:5…). Original keeps the photo's own shape.
+            const presets: [string, number | null][] = [['Libre', null], ['Original', natural], ['1:1', 1], ['5:4', 5 / 4], ['3:2', 3 / 2], ['16:9', 16 / 9]];
+            const shown = (label: string) => cropping.portrait && /^\d+:\d+$/.test(label) ? label.split(':').reverse().join(':') : label;
+            const ratioOf = (label: string | null, portrait: boolean) => {
+              const base = presets.find(([l]) => l === label)?.[1] ?? null;
+              if (base === null || label === 'Original' || label === '1:1') return base;
+              return portrait ? 1 / base : base;
+            };
+            const choose = (label: string) => {
+              const r = ratioOf(label === 'Libre' ? null : label, cropping.portrait);
+              setCropping({ ...cropping, preset: label === 'Libre' ? null : label, ratio: r, rect: cropForRatio(cropItem, cropping.rect, r) });
+            };
+            const orient = (portrait: boolean) => {
+              if (portrait === cropping.portrait) return;
+              // Free format: turn the current frame; a format: use its other orientation.
+              const current = (cropping.rect.w * F.w) / (cropping.rect.h * F.h);
+              const r = cropping.preset ? ratioOf(cropping.preset, portrait) : 1 / current;
+              const rect = cropForRatio(cropItem, cropping.rect, r);
+              setCropping({ ...cropping, portrait, ratio: cropping.preset ? r : null, rect });
+            };
+            return (
+              <>
+                <button aria-pressed={!cropping.portrait} onClick={() => orient(false)}>Paysage</button>
+                <button aria-pressed={cropping.portrait} onClick={() => orient(true)}>Portrait</button>
+                <span className="dim2">Format</span>
+                {presets.map(([label]) => (
+                  <button key={label} aria-pressed={(cropping.preset ?? 'Libre') === label} onClick={() => choose(label)}>{shown(label)}</button>
+                ))}
+              </>
+            );
+          })()}
+          <button onClick={() => setCropping({ ...cropping, rect: { x: 0, y: 0, w: 1, h: 1 }, ratio: null, preset: null })}>Tout</button>
           <span className="selbar-end">
             <button onClick={() => finishCrop(false)}>Annuler</button>
             <button onClick={() => finishCrop(true)}><u>Valider</u></button>
@@ -597,7 +632,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
               <div key={it.id} data-id={it.id} className={'item item-' + it.type + (sel.includes(it.id) ? ' sel' : '') + (it.id === linkFrom ? ' link-start' : '')}
                 style={{ left: it.x, top: it.y, width: it.w, height: it.h, zIndex: it.type === 'section' ? 1 + it.z % 1000 : 2000 + it.z,
                   visibility: cropping?.id === it.id ? 'hidden' : undefined }}
-                onDoubleClick={it.type === 'photo' ? () => setCropping({ id: it.id, rect: it.crop ?? { x: 0, y: 0, w: 1, h: 1 }, ratio: null }) : undefined}
+                onDoubleClick={it.type === 'photo' ? () => beginCrop(it) : undefined}
                 onPointerDown={it.type === 'photo' || it.type === 'section' ? (e) => startGesture(e, it, 'move')
                   : it.type === 'palette' ? (e) => startGesture(e, it, 'move', true)
                   : (e) => { if (linkFrom !== null || e.shiftKey || e.metaKey || multi) startGesture(e, it, 'move'); else setSelected(it.id); }}>
