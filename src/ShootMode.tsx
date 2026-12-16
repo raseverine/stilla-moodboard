@@ -82,7 +82,7 @@ export default function ShootMode({ board, onChange, onClose }: {
   const note = photo?.annotation?.trim() ?? '';
   const stageW = size.w - (list ? Math.min(360, size.w * 0.9) : 0);
   const narrow = stageW < 700;
-  // With a note (wide screens): the photo keeps to the right and leaves at least a quarter of the width to the note.
+  // With a note (wide screens): two equal halves, the note centred in the left one, the photo centred in the right one.
   const availW = (note && !narrow ? stageW * 0.66 - Math.min(stageW * 0.04, 64) : stageW) - 32;
   const availH = size.h - 56 - strip - (note && !narrow ? 72 : 32) - (note && narrow ? 120 : 0);
   const frame = photo ? (() => { const r = photo.w / photo.h; const w = Math.min(availW, availH * r); return { width: w, height: w / r }; })() : undefined;
@@ -124,7 +124,9 @@ export default function ShootMode({ board, onChange, onClose }: {
                         {subtitle && <span className="shoot-note-sub">{subtitle}</span>}
                       </div>
                     </div>
-                    <span className="shoot-photo" style={frame}><PhotoImg key={photo.id} id={photo.blobId} crop={photo.crop} /></span>
+                    <div className="shoot-photo-half">
+                      <span className="shoot-photo" style={frame}><PhotoImg key={photo.id} id={photo.blobId} crop={photo.crop} /></span>
+                    </div>
                   </div>
                 ) : (
                   <span className="shoot-photo" style={frame}><PhotoImg key={photo.id} id={photo.blobId} crop={photo.crop} /></span>
