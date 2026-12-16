@@ -1,7 +1,8 @@
 export type Base = { id: string; x: number; y: number; w: number; h: number; z: number };
 /** Part of the image that is shown, as fractions of its full width and height. */
 export type Crop = { x: number; y: number; w: number; h: number };
-export type PhotoItem = Base & { type: 'photo'; blobId: string; crop?: Crop };
+/** `annotation`: internal note for the studio, shown in the shooting mode, never to clients. */
+export type PhotoItem = Base & { type: 'photo'; blobId: string; crop?: Crop; annotation?: string };
 export type NoteItem = Base & { type: 'note'; text: string };
 export type Task = { id: string; text: string; done: boolean };
 /** A checklist. Its height follows the number of tasks. */

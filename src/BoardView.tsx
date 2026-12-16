@@ -60,6 +60,8 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
   const [busy, setBusy] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [shooting, setShooting] = useState(false);
+  // Photo whose internal note is being written.
+  const [annotating, setAnnotating] = useState<string | null>(null);
   // Link mode: null = off; '' = waiting for the start element; an id = waiting for the end.
   const [linkFrom, setLinkFrom] = useState<string | null>(null);
 
@@ -559,9 +561,11 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
           <span className="dim2">Photo</span>
           <button onClick={startCrop} title="Ou double-clic sur la photo">Recadrer</button>
           <button onClick={extract} disabled={busy}>Extraire les couleurs</button>
+          <button aria-pressed={annotating === selectedItem.id} onClick={() => setAnnotating(annotating === selectedItem.id ? null : selectedItem.id)}
+            title="Note pour le studio, affichée en mode Plateau, jamais montrée au client">Note interne</button>
           <span className="selbar-end"><button onClick={() => removeItem(selectedItem.id)}>Retirer</button></span>
         </div>
-      ) : sel.length > 1 && (
+      ) : sel.length > 1 ? (
         <div className="selbar label" role="toolbar" aria-label="Aligner la sélection">
           <span className="dim2">{sel.length} sélectionnés</span>
           <span className="dim2">Aligner</span>
@@ -576,6 +580,9 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
           <button onClick={() => doDistribute('y')} disabled={sel.length < 3} title={sel.length < 3 ? 'Sélectionner au moins 3 éléments' : ''}>Verticalement</button>
           <span className="selbar-end"><button onClick={() => removeItems(sel)}>Retirer</button></span>
         </div>
+      ) : (
+        // Keeps the bar's height when nothing is selected, so the canvas never jumps.
+        <div className="selbar label selbar-idle" aria-hidden="true" />
       )}
       <div className={'board-body' + (linkFrom !== null ? ' linking' : '')}>
       <ToolRail
@@ -611,6 +618,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
           const t = e.target as HTMLElement;
           if (!(t === e.currentTarget || t.classList.contains('world'))) return;
           if (cropping) { finishCrop(true); return; }
+          setAnnotating(null);
           setLinkFrom(null);
           if (e.pointerType === 'mouse' && e.button === 0 && linkFrom === null) startMarquee(e);
           else setSel([]);
@@ -648,6 +656,10 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
                     onChange={(e) => patch(it.id, { title: e.target.value })} />
                 )}
                 {it.type === 'photo' && <PhotoImg id={it.blobId} crop={it.crop} fallback={<span className="label ph">Photo</span>} />}
+                {it.type === 'photo' && it.annotation?.trim() && annotating !== it.id && (
+                  <button className="annot-tag label" onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => { setSelected(it.id); setAnnotating(it.id); }} title={it.annotation}>Note</button>
+                )}
                 {it.type === 'todo' && <TodoCard item={it} onChange={(p) => patch(it.id, p)} grip={(e) => startGesture(e, it, 'move')} />}
                 {it.type === 'note' && (
                   <>
@@ -687,6 +699,21 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
                 )}
               </div>
             ))}
+            {(() => {
+              const a = annotating ? board.items.find((i) => i.id === annotating) : undefined;
+              if (a?.type !== 'photo' || cropping) return null;
+              return (
+                <div className="annot-editor" style={{ left: a.x + a.w + 16, top: a.y, zIndex: 7000 }}
+                  onPointerDown={(e) => e.stopPropagation()}>
+                  <div className="label row"><span>Note interne</span><button className="label" onClick={() => setAnnotating(null)}>Fermer</button></div>
+                  <textarea className="body" autoFocus value={a.annotation ?? ''} rows={5}
+                    placeholder={'Titre\nSous-titre, réglages, consignes…'}
+                    onChange={(e) => patch(a.id, { annotation: e.target.value } as Partial<Shape>)}
+                    onKeyDown={(e) => { if (e.key === 'Escape') setAnnotating(null); }} />
+                  <p className="label dim2">Visible en mode Plateau. Jamais montrée au client. La 1re ligne sert de titre.</p>
+                </div>
+              );
+            })()}
             {guides.map((g, i) => (
               <span key={i} className="guide" style={{ left: g.x1, top: g.y1, width: Math.max(g.x2 - g.x1, 1 / zoom), height: Math.max(g.y2 - g.y1, 1 / zoom) }} />
             ))}

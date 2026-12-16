@@ -79,8 +79,15 @@ export default function ShootMode({ board, onChange, onClose }: {
     return () => removeEventListener('resize', on);
   }, []);
   const strip = photos.length > 1 ? 76 : 0;
-  const availW = size.w - (list ? Math.min(360, size.w * 0.9) : 0) - 24, availH = size.h - 56 - strip - 24;
+  const note = photo?.annotation?.trim() ?? '';
+  const stageW = size.w - (list ? Math.min(360, size.w * 0.9) : 0);
+  const narrow = stageW < 700;
+  // With a note (wide screens): two equal halves, the note centred in the left one, the photo centred in the right one.
+  const availW = (note && !narrow ? stageW * 0.66 - Math.min(stageW * 0.04, 64) : stageW) - 32;
+  const availH = size.h - 56 - strip - (note && !narrow ? 72 : 32) - (note && narrow ? 120 : 0);
   const frame = photo ? (() => { const r = photo.w / photo.h; const w = Math.min(availW, availH * r); return { width: w, height: w / r }; })() : undefined;
+  const [title, ...rest] = note.split('\n');
+  const subtitle = rest.join('\n').trim();
 
   return (
     <div ref={root} className={'shoot' + (dark ? ' dark' : '')} role="dialog" aria-label="Mode plateau">
@@ -109,7 +116,21 @@ export default function ShootMode({ board, onChange, onClose }: {
                   if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1);
                   else if (Math.abs(dx) < 6) go(e.clientX > (e.currentTarget.getBoundingClientRect().left + e.currentTarget.clientWidth / 2) ? 1 : -1);
                 }}>
-                <span className="shoot-photo" style={frame}><PhotoImg key={photo.id} id={photo.blobId} crop={photo.crop} /></span>
+                {note ? (
+                  <div className={'shoot-annotated' + (narrow ? ' narrow' : '')}>
+                    <div className="shoot-note">
+                      <div className="shoot-note-block">
+                        <span className="shoot-note-title">{title}</span>
+                        {subtitle && <span className="shoot-note-sub">{subtitle}</span>}
+                      </div>
+                    </div>
+                    <div className="shoot-photo-half">
+                      <span className="shoot-photo" style={frame}><PhotoImg key={photo.id} id={photo.blobId} crop={photo.crop} /></span>
+                    </div>
+                  </div>
+                ) : (
+                  <span className="shoot-photo" style={frame}><PhotoImg key={photo.id} id={photo.blobId} crop={photo.crop} /></span>
+                )}
               </div>
               {photos.length > 1 && (
                 <nav className="shoot-strip" aria-label="Photos">
