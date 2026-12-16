@@ -83,8 +83,8 @@ export default function ShootMode({ board, onChange, onClose }: {
   const stageW = size.w - (list ? Math.min(360, size.w * 0.9) : 0);
   const narrow = stageW < 700;
   // With a note (wide screens): the photo keeps to the right and leaves at least a quarter of the width to the note.
-  const availW = (note && !narrow ? stageW * 0.72 : stageW) - 32;
-  const availH = size.h - 56 - strip - 32 - (note && narrow ? 120 : 0);
+  const availW = (note && !narrow ? stageW * 0.66 - Math.min(stageW * 0.04, 64) : stageW) - 32;
+  const availH = size.h - 56 - strip - (note && !narrow ? 72 : 32) - (note && narrow ? 120 : 0);
   const frame = photo ? (() => { const r = photo.w / photo.h; const w = Math.min(availW, availH * r); return { width: w, height: w / r }; })() : undefined;
   const [title, ...rest] = note.split('\n');
   const subtitle = rest.join('\n').trim();
