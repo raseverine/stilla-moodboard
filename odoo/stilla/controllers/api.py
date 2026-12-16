@@ -1,0 +1,325 @@
+"""JSON API for the Stilla app.
+
+The app is served on its own domain (inspiration.biinome.app) and the reverse
+proxy forwards /stilla/* of that domain to this Odoo, so the Odoo session
+cookie is first-party for the app: no API key ever ships in the browser.
+
+Every write requires a JSON body (or, for uploads, the X-Stilla header):
+a browser cannot send either cross-site without a CORS preflight, which
+Odoo does not grant, so a foreign page cannot act with someone's session.
+"""
+import base64
+import functools
+import json
+import logging
+import re
+
+from odoo import fields, http
+from odoo.exceptions import AccessDenied, AccessError, UserError, ValidationError
+from odoo.http import request
+
+_logger = logging.getLogger(__name__)
+
+MAX_ITEMS_BYTES = 5 * 1024 * 1024
+MAX_PHOTO_BYTES = 25 * 1024 * 1024
+EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+KEY_RE = re.compile(r'^[\w-]{4,64}$')
+
+
+class ApiError(Exception):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+def _reply(data, status=200):
+    return request.make_json_response(data, status=status, headers=[('Cache-Control', 'no-store')])
+
+
+def endpoint(login=False, write=False):
+    """Wraps a route: JSON errors, optional login check, optional write guard."""
+    def deco(fn):
+        @functools.wraps(fn)
+        def wrapper(*args, **kw):
+            try:
+                if write and request.httprequest.method != 'GET':
+                    ctype = request.httprequest.headers.get('Content-Type', '')
+                    if 'application/json' not in ctype and request.httprequest.headers.get('X-Stilla') != '1':
+                        raise ApiError('Requête refusée.', 403)
+                if login and request.env.user._is_public():
+                    raise ApiError('Session expirée : se reconnecter.', 401)
+                return _reply(fn(*args, **kw))
+            except ApiError as e:
+                return _reply({'error': str(e)}, e.status)
+            except AccessDenied:
+                return _reply({'error': 'Courriel ou mot de passe incorrect.'}, 401)
+            except AccessError:
+                return _reply({'error': 'Accès refusé.'}, 403)
+            except (UserError, ValidationError) as e:
+                return _reply({'error': str(e.args[0] if e.args else e)}, 422)
+            except Exception:
+                _logger.exception('Stilla API error on %s', request.httprequest.path)
+                return _reply({'error': 'Erreur du serveur.'}, 500)
+        return wrapper
+    return deco
+
+
+def _body():
+    try:
+        data = json.loads(request.httprequest.get_data(as_text=True) or '{}')
+    except ValueError:
+        raise ApiError('JSON invalide.')
+    if not isinstance(data, dict):
+        raise ApiError('JSON invalide.')
+    return data
+
+
+def _me():
+    user = request.env.user
+    return {'id': user.id, 'name': user.name, 'email': user.email or user.login}
+
+
+def _parse_dt(value):
+    if not value:
+        return False
+    try:
+        return fields.Datetime.to_datetime(str(value).replace('T', ' ').replace('Z', '')[:19])
+    except ValueError:
+        raise ApiError('Date invalide.')
+
+
+def _key(value):
+    if not isinstance(value, str) or not KEY_RE.match(value):
+        raise ApiError('Identifiant invalide.')
+    return value
+
+
+class StillaApi(http.Controller):
+
+    # ---------------------------------------------------------------- comptes
+
+    @http.route('/stilla/api/session', type='http', auth='public', methods=['GET'], csrf=False, readonly=True)
+    @endpoint()
+    def session(self):
+        user = request.env.user
+        return {
+            'user': None if user._is_public() else _me(),
+            'signup_open': request.env['ir.config_parameter'].sudo().get_param('stilla.signup_open', '1') == '1',
+        }
+
+    @http.route('/stilla/api/login', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(write=True)
+    def login(self):
+        data = _body()
+        login = (data.get('email') or '').strip().lower()
+        password = data.get('password') or ''
+        if not login or not password:
+            raise ApiError('Courriel et mot de passe requis.')
+        return {'user': self._authenticate(login, password)}
+
+    def _authenticate(self, login, password):
+        credential = {'login': login, 'password': password, 'type': 'password'}
+        auth_info = request.session.authenticate(request.env, credential)
+        if auth_info.get('uid') != request.session.uid:
+            # Two-factor authentication is on for this account: finish on the ERP's own page.
+            request.session.logout(keep_db=True)
+            raise ApiError('Ce compte utilise la double authentification : se connecter sur erp.biinome.app.', 403)
+        request.update_env(user=request.session.uid)
+        return _me()
+
+    @http.route('/stilla/api/logout', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(write=True)
+    def logout(self):
+        request.session.logout(keep_db=True)
+        return {'ok': True}
+
+    @http.route('/stilla/api/signup', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(write=True)
+    def signup(self):
+        ICP = request.env['ir.config_parameter'].sudo()
+        if ICP.get_param('stilla.signup_open', '1') != '1':
+            raise ApiError('Les inscriptions sont fermées. Demander un accès au studio.', 403)
+        data = _body()
+        email = (data.get('email') or '').strip().lower()
+        password = data.get('password') or ''
+        name = (data.get('name') or '').strip() or email.split('@')[0]
+        if not EMAIL_RE.match(email):
+            raise ApiError('Adresse courriel invalide.')
+        if len(password) < 8:
+            raise ApiError('Mot de passe trop court : 8 caractères minimum.')
+        Users = request.env['res.users'].sudo().with_context(active_test=False)
+        if Users.search_count(['|', ('login', '=ilike', email), ('email', '=ilike', email)], limit=1):
+            raise ApiError('Un compte existe déjà avec ce courriel. Se connecter, ou « Mot de passe oublié ».', 409)
+        user = Users.with_context(no_reset_password=True)._create_user_from_template({
+            'login': email, 'email': email, 'name': name[:120], 'password': password,
+        })
+        user.write({'group_ids': [(4, request.env.ref('stilla.group_stilla_user').id)]})
+        _logger.info('Stilla: new account %s (#%s)', email, user.id)
+        return {'user': self._authenticate(email, password)}
+
+    @http.route('/stilla/api/reset', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(write=True)
+    def reset(self):
+        email = (_body().get('email') or '').strip().lower()
+        if not EMAIL_RE.match(email):
+            raise ApiError('Adresse courriel invalide.')
+        try:
+            request.env['res.users'].sudo().reset_password(email)
+        except UserError:
+            raise
+        except Exception as e:  # no account: answer the same, so addresses cannot be probed
+            _logger.info('Stilla: reset for unknown address (%s)', e)
+        return {'ok': True}
+
+    @http.route('/stilla/api/password', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(login=True, write=True)
+    def password(self):
+        data = _body()
+        new = data.get('password') or ''
+        if len(new) < 8:
+            raise ApiError('Mot de passe trop court : 8 caractères minimum.')
+        request.env['res.users'].change_password(data.get('old_password') or '', new)
+        # Changing the password invalidates the session token: sign in again with the new one.
+        return {'user': self._authenticate(request.env.user.login, new)}
+
+    # --------------------------------------------------------------- tableaux
+
+    def _boards(self):
+        # Rules already limit to own boards, except for administrators: filter explicitly.
+        return request.env['stilla.board'].search([('owner_id', '=', request.env.uid)])
+
+    def _board(self, key):
+        board = request.env['stilla.board'].search(
+            [('key', '=', _key(key)), ('owner_id', '=', request.env.uid)], limit=1)
+        if not board:
+            raise ApiError('Tableau introuvable.', 404)
+        return board
+
+    @http.route('/stilla/api/boards', type='http', auth='public', methods=['GET'], csrf=False, readonly=True)
+    @endpoint(login=True)
+    def boards(self):
+        return {'boards': [b._to_api() for b in self._boards()]}
+
+    @http.route('/stilla/api/boards/save', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(login=True, write=True)
+    def board_save(self):
+        data = _body()
+        key = _key(data.get('id'))
+        items = data.get('items') or []
+        if not isinstance(items, list):
+            raise ApiError('Contenu invalide.')
+        if len(json.dumps(items)) > MAX_ITEMS_BYTES:
+            raise ApiError('Tableau trop lourd.', 413)
+        token = data.get('share_token') or False
+        if token:
+            _key(token)
+        vals = {
+            'name': (data.get('name') or 'Sans titre')[:200],
+            'items': items,
+            'share_token': token,
+            'share_mode': 'read' if data.get('share_mode') == 'read' else 'comment',
+            'client_updated_at': _parse_dt(data.get('updated_at')) or fields.Datetime.now(),
+        }
+        existing = request.env['stilla.board'].sudo().search([('key', '=', key)], limit=1)
+        if existing and existing.owner_id != request.env.user:
+            raise ApiError('Tableau introuvable.', 404)
+        if existing:
+            board = existing.with_env(request.env)
+            board.write(vals)
+        else:
+            board = request.env['stilla.board'].create({**vals, 'key': key, 'owner_id': request.env.uid})
+        return {'board': board._to_api()}
+
+    @http.route('/stilla/api/boards/delete', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(login=True, write=True)
+    def board_delete(self):
+        self._board(_body().get('id')).unlink()
+        return {'ok': True}
+
+    @http.route('/stilla/api/boards/<string:key>/comments', type='http', auth='public',
+                methods=['GET'], csrf=False, readonly=True)
+    @endpoint(login=True)
+    def board_comments(self, key):
+        return {'comments': [c._to_api() for c in self._board(key).comment_ids.sorted('id')]}
+
+    @http.route('/stilla/api/boards/<string:key>/reply', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(login=True, write=True)
+    def board_reply(self, key):
+        body = (_body().get('body') or '').strip()
+        if not 1 <= len(body) <= 2000:
+            raise ApiError('Message vide ou trop long.')
+        board = self._board(key)
+        request.env['stilla.comment'].create({'board_id': board.id, 'author': 'Studio', 'from_owner': True, 'body': body})
+        return {'ok': True}
+
+    # ----------------------------------------------------------------- photos
+
+    @http.route('/stilla/api/photos', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(login=True, write=True)
+    def photo_upload(self):
+        file = request.httprequest.files.get('file')
+        if not file:
+            raise ApiError('Aucun fichier.')
+        mimetype = (file.mimetype or '').lower()
+        if not mimetype.startswith('image/') or 'svg' in mimetype:
+            raise ApiError('Seules les images sont acceptées.', 415)
+        content = file.read(MAX_PHOTO_BYTES + 1)
+        if len(content) > MAX_PHOTO_BYTES:
+            raise ApiError('Photo trop lourde (25 Mo maximum).', 413)
+        photo = request.env['stilla.photo'].create({
+            'image': base64.b64encode(content), 'mimetype': mimetype, 'owner_id': request.env.uid,
+        })
+        return {'id': 'p/' + photo.key}
+
+    @http.route('/stilla/api/photos/delete', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(login=True, write=True)
+    def photo_delete(self):
+        ident = _body().get('id') or ''
+        key = _key(ident[2:] if ident.startswith('p/') else ident)
+        request.env['stilla.photo'].search([('key', '=', key), ('owner_id', '=', request.env.uid)]).unlink()
+        return {'ok': True}
+
+    @http.route('/stilla/photo/<string:key>', type='http', auth='public', methods=['GET'], readonly=True)
+    def photo(self, key):
+        # Like a public bucket: the random key is the access right, so a shared board can show its photos.
+        if not KEY_RE.match(key):
+            return request.not_found()
+        photo = request.env['stilla.photo'].sudo().search([('key', '=', key)], limit=1)
+        if not photo:
+            return request.not_found()
+        stream = request.env['ir.binary']._get_stream_from(photo, 'image', mimetype=photo.mimetype)
+        return stream.get_response(max_age=31536000, immutable=True)
+
+    # ------------------------------------------------------------ lien client
+
+    def _shared(self, token, need_comment=False):
+        board = request.env['stilla.board'].sudo().search([('share_token', '=', _key(token))], limit=1)
+        if not board:
+            raise ApiError('Lien invalide.', 404)
+        if need_comment and board.share_mode != 'comment':
+            raise ApiError('Les commentaires sont fermés sur ce tableau.', 403)
+        return board
+
+    @http.route('/stilla/api/s/<string:token>', type='http', auth='public', methods=['GET'], csrf=False, readonly=True)
+    @endpoint()
+    def shared(self, token):
+        return {'board': self._shared(token)._to_shared()}
+
+    @http.route('/stilla/api/s/<string:token>/comment', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(write=True)
+    def shared_comment(self, token):
+        data = _body()
+        body = (data.get('body') or '').strip()
+        if not 1 <= len(body) <= 2000:
+            raise ApiError('Message vide ou trop long.')
+        author = (data.get('author') or '').strip()[:80] or 'Client'
+        board = self._shared(token, need_comment=True)
+        request.env['stilla.comment'].sudo().create({'board_id': board.id, 'author': author, 'body': body})
+        return {'ok': True}
+
+    @http.route('/stilla/api/s/<string:token>/approve', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(write=True)
+    def shared_approve(self, token):
+        board = self._shared(token, need_comment=True)
+        board.write({'approved_at': fields.Datetime.now() if _body().get('approved') else False})
+        return {'ok': True}

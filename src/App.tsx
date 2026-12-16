@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Session } from '@supabase/supabase-js';
 import { loadBoards, saveBoard, deleteBoard, newBoard, deleteImage, online } from './store';
-import { supabase } from './supabase';
+import * as api from './odoo';
 import type { Board } from './types';
 import BoardList from './BoardList';
 import BoardView from './BoardView';
@@ -29,24 +28,24 @@ export default function App() {
 }
 
 function AuthGate() {
-  const [session, setSession] = useState<Session | null | undefined>(undefined);
-  const [recovery, setRecovery] = useState(false);
+  const [state, setState] = useState<{ user: api.User | null; signupOpen: boolean } | undefined>(undefined);
+  const [error, setError] = useState('');
   const hash = useHash();
   useEffect(() => {
-    supabase!.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = supabase!.auth.onAuthStateChange((e, s) => {
-      if (e === 'PASSWORD_RECOVERY') setRecovery(true);
-      setSession(s);
-    });
-    return () => data.subscription.unsubscribe();
+    const check = () => api.session()
+      .then((s) => setState({ user: s.user, signupOpen: s.signup_open }))
+      .catch((e) => setError(e.message));
+    check();
+    // Odoo answered 401 somewhere: the session ended, back to the login page.
+    addEventListener(api.SESSION_LOST, check);
+    return () => removeEventListener(api.SESSION_LOST, check);
   }, []);
-  if (session === undefined) return <div className="page"><p className="label">Chargement…</p></div>;
-  if (!session) return <Login />;
-  // After « Mot de passe oublié », or from « Mot de passe » on the boards list.
-  if (recovery || hash === '#/mot-de-passe') {
-    return <SetPassword onDone={() => { setRecovery(false); location.hash = '#/'; }} />;
-  }
-  return <Studio key={session.user.id} />;
+  if (error) return <div className="page"><p className="label">Serveur injoignable : {error}</p></div>;
+  if (state === undefined) return <div className="page"><p className="label">Chargement…</p></div>;
+  if (!state.user) return <Login signupOpen={state.signupOpen} onUser={(user) => setState({ ...state, user })} />;
+  // From « Mot de passe » on the boards list.
+  if (hash === '#/mot-de-passe') return <SetPassword onDone={() => { location.hash = '#/'; }} />;
+  return <Studio key={state.user.id} />;
 }
 
 function Studio() {

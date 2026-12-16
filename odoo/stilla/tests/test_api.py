@@ -1,0 +1,130 @@
+import json
+
+from odoo.tests import HttpCase, tagged
+
+JSON = {'Content-Type': 'application/json'}
+
+
+@tagged('post_install', '-at_install')
+class TestStillaApi(HttpCase):
+
+    def setUp(self):
+        super().setUp()
+        self.env['ir.config_parameter'].sudo().set_param('stilla.signup_open', '1')
+
+    def call(self, path, data=None, headers=JSON):
+        if data is None:
+            r = self.url_open(path)
+        else:
+            r = self.url_open(path, data=json.dumps(data), headers=headers)
+        return r.status_code, (r.json() if r.headers.get('Content-Type', '').startswith('application/json') else r.content)
+
+    def signup(self, email, password='motdepasse1'):
+        return self.call('/stilla/api/signup', {'email': email, 'password': password, 'name': 'Test'})
+
+    def test_01_signup_login_logout(self):
+        st, r = self.call('/stilla/api/session')
+        self.assertEqual((st, r['user']), (200, None))
+        st, r = self.signup('ana@example.com')
+        self.assertEqual(st, 200, r)
+        self.assertEqual(r['user']['email'], 'ana@example.com')
+        user = self.env['res.users'].search([('login', '=', 'ana@example.com')])
+        self.assertTrue(user._is_portal())
+        self.assertIn(self.env.ref('stilla.group_stilla_user'), user.group_ids)
+        self.assertEqual(self.call('/stilla/api/session')[1]['user']['email'], 'ana@example.com')
+        # Same address twice is refused.
+        self.call('/stilla/api/logout', {})
+        self.assertEqual(self.signup('ANA@example.com')[0], 409)
+        self.assertIsNone(self.call('/stilla/api/session')[1]['user'])
+        self.assertEqual(self.call('/stilla/api/login', {'email': 'ana@example.com', 'password': 'faux-mdp-1'})[0], 401)
+        st, r = self.call('/stilla/api/login', {'email': 'Ana@example.com', 'password': 'motdepasse1'})
+        self.assertEqual(st, 200, r)
+
+    def test_02_boards_are_private(self):
+        self.signup('bea@example.com')
+        items = [{'id': 'i1', 'type': 'image', 'annotation': 'Lumière douce'}, {'id': 'n1', 'type': 'note'}]
+        st, r = self.call('/stilla/api/boards/save', {'id': 'board-abc', 'name': 'Mariage', 'items': items,
+                                                       'share_mode': 'comment', 'updated_at': '2026-12-16T20:00:00.000Z'})
+        self.assertEqual(st, 200, r)
+        st, r = self.call('/stilla/api/boards')
+        self.assertEqual([b['name'] for b in r['boards']], ['Mariage'])
+        self.assertEqual(r['boards'][0]['items'], items)
+        # Update in place.
+        self.call('/stilla/api/boards/save', {'id': 'board-abc', 'name': 'Mariage 2', 'items': items})
+        self.assertEqual(self.call('/stilla/api/boards')[1]['boards'][0]['name'], 'Mariage 2')
+        # Another photographer sees nothing and cannot overwrite it.
+        self.call('/stilla/api/logout', {})
+        self.signup('cle@example.com')
+        self.assertEqual(self.call('/stilla/api/boards')[1]['boards'], [])
+        self.assertEqual(self.call('/stilla/api/boards/save', {'id': 'board-abc', 'name': 'Volé', 'items': []})[0], 404)
+        self.assertEqual(self.call('/stilla/api/boards/delete', {'id': 'board-abc'})[0], 404)
+        self.assertEqual(self.env['stilla.board'].search([('key', '=', 'board-abc')]).name, 'Mariage 2')
+        # Logged out: refused.
+        self.call('/stilla/api/logout', {})
+        self.assertEqual(self.call('/stilla/api/boards')[0], 401)
+
+    def test_03_share_link(self):
+        self.signup('dan@example.com')
+        items = [{'id': 'i1', 'type': 'image', 'annotation': 'Secret'}]
+        self.call('/stilla/api/boards/save', {'id': 'board-share', 'name': 'Portrait', 'items': items,
+                                               'share_token': 'tok_1234567890', 'share_mode': 'comment'})
+        self.call('/stilla/api/logout', {})
+        st, r = self.call('/stilla/api/s/tok_1234567890')
+        self.assertEqual(st, 200, r)
+        self.assertEqual(r['board']['items'], [{'id': 'i1', 'type': 'image'}])
+        self.assertEqual(self.call('/stilla/api/s/tok_1234567890/comment', {'author': 'Cliente', 'body': 'Superbe'})[0], 200)
+        self.assertEqual(self.call('/stilla/api/s/tok_1234567890/approve', {'approved': True})[0], 200)
+        r = self.call('/stilla/api/s/tok_1234567890')[1]['board']
+        self.assertTrue(r['approved_at'])
+        self.assertEqual([c['body'] for c in r['comments']], ['Superbe'])
+        self.assertEqual(self.call('/stilla/api/s/pas-un-jeton')[0], 404)
+        # The owner sees the comment and replies.
+        self.call('/stilla/api/login', {'email': 'dan@example.com', 'password': 'motdepasse1'})
+        self.assertEqual(self.call('/stilla/api/boards/board-share/reply', {'body': 'Merci'})[0], 200)
+        bodies = [c['body'] for c in self.call('/stilla/api/boards/board-share/comments')[1]['comments']]
+        self.assertEqual(bodies, ['Superbe', 'Merci'])
+        # Read-only link: no comments.
+        self.call('/stilla/api/boards/save', {'id': 'board-share', 'name': 'Portrait', 'items': items,
+                                               'share_token': 'tok_1234567890', 'share_mode': 'read'})
+        self.assertEqual(self.call('/stilla/api/s/tok_1234567890/comment', {'body': 'x'})[0], 403)
+
+    def test_04_photos(self):
+        self.signup('eve@example.com')
+        png = (b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89'
+               b'\x00\x00\x00\rIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82')
+        # Without the X-Stilla header a cross-site form could post: refused.
+        r = self.url_open('/stilla/api/photos', files={'file': ('a.png', png, 'image/png')})
+        self.assertEqual(r.status_code, 403)
+        r = self.url_open('/stilla/api/photos', files={'file': ('a.png', png, 'image/png')}, headers={'X-Stilla': '1'})
+        self.assertEqual(r.status_code, 200, r.text)
+        ident = r.json()['id']
+        self.assertTrue(ident.startswith('p/'))
+        self.call('/stilla/api/logout', {})
+        r = self.url_open('/stilla/photo/' + ident[2:])
+        self.assertEqual((r.status_code, r.content), (200, png))
+        self.assertEqual(r.headers['Content-Type'], 'image/png')
+        r = self.url_open('/stilla/api/photos', files={'file': ('a.txt', b'hi', 'text/plain')}, headers={'X-Stilla': '1'})
+        self.assertEqual(r.status_code, 401)
+
+    def test_05_writes_need_json(self):
+        self.signup('fay@example.com')
+        r = self.url_open('/stilla/api/boards/save', data={'id': 'board-x', 'name': 'x'})
+        self.assertEqual(r.status_code, 403)
+        r = self.url_open('/stilla/api/logout', data={'a': '1'})
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(self.call('/stilla/api/session')[1]['user']['email'], 'fay@example.com')
+
+    def test_06_password_and_closed_signup(self):
+        self.signup('gus@example.com')
+        self.assertEqual(self.call('/stilla/api/password', {'old_password': 'faux', 'password': 'nouveau-mdp'})[0], 401)
+        st, r = self.call('/stilla/api/password', {'old_password': 'motdepasse1', 'password': 'nouveau-mdp'})
+        self.assertEqual(st, 200, r)
+        self.assertEqual(self.call('/stilla/api/boards')[0], 200)
+        self.call('/stilla/api/logout', {})
+        self.assertEqual(self.call('/stilla/api/login', {'email': 'gus@example.com', 'password': 'nouveau-mdp'})[0], 200)
+        self.call('/stilla/api/logout', {})
+        # Reset never reveals whether an address exists.
+        self.assertEqual(self.call('/stilla/api/reset', {'email': 'inconnu@example.com'})[0], 200)
+        self.env['ir.config_parameter'].sudo().set_param('stilla.signup_open', '0')
+        self.assertEqual(self.signup('hal@example.com')[0], 403)
+        self.assertFalse(self.call('/stilla/api/session')[1]['signup_open'])

@@ -10,7 +10,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.120.0",
     "idb-keyval": "^6.3.0",
     "nanoid": "^6.0.2",
     "react": "^19.3.1",

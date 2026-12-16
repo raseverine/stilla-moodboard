@@ -1,0 +1,7 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_board_stilla,stilla.board photographe,model_stilla_board,group_stilla_user,1,1,1,1
+access_comment_stilla,stilla.comment photographe,model_stilla_comment,group_stilla_user,1,1,1,1
+access_photo_stilla,stilla.photo photographe,model_stilla_photo,group_stilla_user,1,1,1,1
+access_board_user,stilla.board interne,model_stilla_board,base.group_user,1,1,1,1
+access_comment_user,stilla.comment interne,model_stilla_comment,base.group_user,1,1,1,1
+access_photo_user,stilla.photo interne,model_stilla_photo,base.group_user,1,1,1,1

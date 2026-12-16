@@ -3,8 +3,7 @@ services:
     build:
       context: .
       args:
-        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL}
-        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY}
+        VITE_BACKEND: ${VITE_BACKEND:-odoo}
     restart: unless-stopped
     # Only reachable from the VPS itself; a reverse proxy (Caddy, Nginx, Traefik)
     # in front serves it on the domain with HTTPS.

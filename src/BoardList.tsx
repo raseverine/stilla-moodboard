@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Board } from './types';
 import { imageUrl, online } from './store';
 import { contentCount } from './types';
-import { supabase } from './supabase';
+import { logout } from './odoo';
 
 const fmt = (t: number) => {
   const d = new Date(t);
@@ -18,7 +18,7 @@ export default function BoardList({ boards, onCreate }: { boards: Board[]; onCre
         <span>Boards{online && <> · <button className="label" onClick={() => {
           localStorage.removeItem('stilla-boards');
           window.postMessage({ type: 'stilla-boards', boards: [] }, location.origin);
-          supabase!.auth.signOut();
+          logout().finally(() => location.reload());
         }}>Déconnexion</button> · <a className="label" href="#/mot-de-passe">Mot de passe</a></>}</span>
         <span>{today} · {String(boards.length).padStart(2, '0')} boards</span>
         <button className="end" onClick={onCreate}>+ Nouveau board</button>

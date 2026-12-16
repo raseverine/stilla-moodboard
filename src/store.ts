@@ -1,14 +1,14 @@
 import { get, set, del } from 'idb-keyval';
 import { nanoid } from 'nanoid';
 import type { Board, Comment, SharedBoard } from './types';
-import { supabase } from './supabase';
+import { odooOn, get as apiGet, post, upload } from './odoo';
 
 /*
  * Two backends behind one set of functions:
- * - online (Supabase configured): boards in Postgres, photos in Storage, share links work;
+ * - online (Odoo, module « stilla » on erp.biinome.app): boards, photos and share links in the ERP;
  * - local: everything in this browser's IndexedDB, no sharing.
  */
-export const online = !!supabase;
+export const online = odooOn;
 
 type Row = { id: string; name: string; items: Board['items']; share_token: string | null; share_mode: 'read' | 'comment'; approved_at: string | null; created_at: string; updated_at: string };
 const fromRow = (r: Row): Board => ({
@@ -17,30 +17,27 @@ const fromRow = (r: Row): Board => ({
 });
 
 export async function loadBoards(): Promise<Board[]> {
-  if (supabase) {
-    const { data, error } = await supabase.from('boards').select('*').order('updated_at', { ascending: false });
-    if (error) throw error;
-    return (data as Row[]).map(fromRow);
+  if (online) {
+    const { boards } = await apiGet<{ boards: Row[] }>('/boards');
+    return boards.map(fromRow);
   }
   return (await get<Board[]>('boards')) ?? [];
 }
 
 export async function saveBoard(b: Board, all: Board[]): Promise<void> {
-  if (supabase) {
-    const { error } = await supabase.from('boards').upsert({
+  if (online) {
+    await post('/boards/save', {
       id: b.id, name: b.name, items: b.items, share_token: b.shareToken ?? null,
       share_mode: b.shareMode ?? 'comment', updated_at: new Date(b.updatedAt).toISOString(),
     });
-    if (error) throw error;
     return;
   }
   await set('boards', all);
 }
 
 export async function deleteBoard(id: string, all: Board[]): Promise<void> {
-  if (supabase) {
-    const { error } = await supabase.from('boards').delete().eq('id', id);
-    if (error) throw error;
+  if (online) {
+    await post('/boards/delete', { id });
     return;
   }
   await set('boards', all);
@@ -51,17 +48,10 @@ export function newBoard(name = 'Sans titre'): Board {
   return { id: nanoid(10), name, createdAt: now, updatedAt: now, items: [], shareMode: 'comment' };
 }
 
-/* Photos. Online ids are storage paths ("<user>/<file>"); local ids are IndexedDB keys. */
+/* Photos. Online ids are "p/<key>", served by Odoo at /stilla/photo/<key>; local ids are IndexedDB keys. */
 
 export async function putImage(blob: File | Blob): Promise<string> {
-  if (supabase) {
-    const { data: u } = await supabase.auth.getUser();
-    const ext = (blob.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
-    const path = `${u.user!.id}/${nanoid(16)}.${ext}`;
-    const { error } = await supabase.storage.from('photos').upload(path, blob, { contentType: blob.type, cacheControl: '31536000' });
-    if (error) throw error;
-    return path;
-  }
+  if (online) return upload(blob);
   const id = nanoid(12);
   await set('img:' + id, blob);
   return id;
@@ -73,7 +63,7 @@ export const isRemote = (id: string) => /^https?:\/\//.test(id);
 export async function deleteImage(id: string): Promise<void> {
   urlCache.delete(id);
   if (isRemote(id)) return;
-  if (id.includes('/')) { await supabase?.storage.from('photos').remove([id]); return; }
+  if (id.includes('/')) { if (online) await post('/photos/delete', { id }); return; }
   await del('img:' + id);
 }
 
@@ -83,7 +73,7 @@ export function imageUrl(id: string): Promise<string | null> {
   let p = urlCache.get(id);
   if (!p) {
     p = isRemote(id) ? Promise.resolve(id) : id.includes('/')
-      ? Promise.resolve(supabase ? supabase.storage.from('photos').getPublicUrl(id).data.publicUrl : null)
+      ? Promise.resolve(id.startsWith('p/') ? '/stilla/photo/' + id.slice(2) : null)
       : get<Blob>('img:' + id).then((b) => (b ? URL.createObjectURL(b) : null));
     urlCache.set(id, p);
   }
@@ -107,30 +97,31 @@ export const shareUrl = (token: string) => `${location.origin}${location.pathnam
 export const newShareToken = () => nanoid(14);
 
 export async function ownerComments(boardId: string): Promise<Comment[]> {
-  if (!supabase) return [];
-  const { data } = await supabase.from('comments').select('*').eq('board_id', boardId).order('created_at');
-  return (data as Comment[]) ?? [];
+  if (!online) return [];
+  const { comments } = await apiGet<{ comments: Comment[] }>(`/boards/${encodeURIComponent(boardId)}/comments`);
+  return comments;
 }
 
 export async function ownerReply(boardId: string, body: string): Promise<void> {
-  if (!supabase) return;
-  const { error } = await supabase.from('comments').insert({ board_id: boardId, author: 'Studio', from_owner: true, body });
-  if (error) throw error;
+  if (!online) return;
+  await post(`/boards/${encodeURIComponent(boardId)}/reply`, { body });
 }
 
 export async function loadShared(token: string): Promise<SharedBoard | null> {
-  if (!supabase) return null;
-  const { data, error } = await supabase.rpc('shared_board', { token });
-  if (error) throw error;
-  return data as SharedBoard | null;
+  if (!online) return null;
+  try {
+    const { board } = await apiGet<{ board: SharedBoard }>(`/s/${encodeURIComponent(token)}`);
+    return board;
+  } catch (e) {
+    if ((e as { status?: number }).status === 404) return null;
+    throw e;
+  }
 }
 
 export async function sharedComment(token: string, author: string, body: string): Promise<void> {
-  const { error } = await supabase!.rpc('shared_comment', { token, author, body });
-  if (error) throw error;
+  await post(`/s/${encodeURIComponent(token)}/comment`, { author, body });
 }
 
 export async function sharedApprove(token: string, approved: boolean): Promise<void> {
-  const { error } = await supabase!.rpc('shared_approve', { token, approved });
-  if (error) throw error;
+  await post(`/s/${encodeURIComponent(token)}/approve`, { approved });
 }
