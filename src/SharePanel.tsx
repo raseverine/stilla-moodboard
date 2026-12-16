@@ -7,6 +7,7 @@ export default function SharePanel({ board, onChange, onClose }: { board: Board;
   const [comments, setComments] = useState<Comment[]>([]);
   const [reply, setReply] = useState('');
   const [copied, setCopied] = useState(false);
+  const [to, setTo] = useState('');
   const reload = () => ownerComments(board.id).then(setComments);
   useEffect(() => { reload(); }, [board.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -19,6 +20,19 @@ export default function SharePanel({ board, onChange, onClose }: { board: Board;
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
+  // Opens the photographer's own mail app with the message ready; nothing is sent from the server.
+  const mailTo = (e: React.FormEvent) => {
+    e.preventDefault();
+    let tok = token;
+    if (!tok) { tok = newShareToken(); onChange({ ...board, shareToken: tok }); }
+    const link = shareUrl(tok);
+    const name = board.name || 'Mood board';
+    const subject = `${name} · mood board`;
+    const body = `Bonjour,\n\nVoici le mood board « ${name} » :\n${link}\n\n`
+      + (mode === 'comment' ? 'Vous pouvez l\u2019ouvrir sans créer de compte, commenter les images et l\u2019approuver.\n\n' : 'Vous pouvez l\u2019ouvrir sans créer de compte.\n\n')
+      + 'Au plaisir,';
+    location.href = `mailto:${to.split(/[\s,;]+/).filter(Boolean).join(',')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  };
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reply.trim()) return;
@@ -26,6 +40,17 @@ export default function SharePanel({ board, onChange, onClose }: { board: Board;
     setReply('');
     reload();
   };
+
+  const mailForm = (
+          <form onSubmit={mailTo} className="comment-form share-mail">
+            <div className="grow">
+              <label htmlFor="share-to" className="label">Envoyer à · courriel</label>
+              <input id="share-to" type="text" inputMode="email" autoComplete="email" placeholder="client@exemple.com"
+                className="field choice share-to" value={to} onChange={(e) => setTo(e.target.value)} />
+            </div>
+            <button type="submit" className="choice" disabled={!/\S+@\S+\.\S+/.test(to)}>Envoyer →</button>
+          </form>
+  );
 
   return (
     <aside className="share-panel" aria-label="Partager le board">
@@ -37,6 +62,7 @@ export default function SharePanel({ board, onChange, onClose }: { board: Board;
         <>
           <p className="body">Créer un lien pour le client. Il ouvre le board sans créer de compte.</p>
           <button className="action" onClick={() => onChange({ ...board, shareToken: newShareToken() })}>Créer le lien →</button>
+          {mailForm}
         </>
       ) : (
         <>
@@ -47,6 +73,7 @@ export default function SharePanel({ board, onChange, onClose }: { board: Board;
             <button aria-pressed={mode === 'read'} onClick={() => onChange({ ...board, shareMode: 'read' })} className="choice">Lecture</button>
             <button aria-pressed={mode === 'comment'} onClick={() => onChange({ ...board, shareMode: 'comment' })} className="choice">Commenter</button>
           </div>
+          {mailForm}
           <div style={{ borderTop: '1px solid var(--line)', marginTop: 6 }}>
             <button className="action" onClick={copy}>{copied ? 'Lien copié' : 'Copier le lien'}</button>
             <a className="action" href={url} target="_blank" rel="noreferrer">Voir comme le client →</a>

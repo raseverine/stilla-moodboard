@@ -304,3 +304,6 @@ input, textarea { font: inherit; color: inherit; background: transparent; border
 .shoot-annotated.narrow .shoot-note-title { font-size: clamp(22px, 9cqw, 48px); }
 .shoot-annotated.narrow .shoot-note-sub { font-size: clamp(13px, 4.4cqw, 24px); }
 .shoot:not(.dark) { --bg: #fff; background: #fff; }
+
+.share-mail { margin-top: 18px; }
+.share-to { text-transform: none; }
