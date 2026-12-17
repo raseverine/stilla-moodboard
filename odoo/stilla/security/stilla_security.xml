@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Photographers who use the Stilla app. Accounts created from the app are portal users in this group. -->
+    <record id="group_stilla_user" model="res.groups">
+        <field name="name">Stilla : photographe</field>
+        <field name="comment">Peut utiliser l'app Stilla (inspiration.biinome.app) et y voit ses propres tableaux.</field>
+    </record>
+
+    <!-- The owner sees only their own boards, comments and photos. -->
+    <record id="rule_board_owner" model="ir.rule">
+        <field name="name">Stilla : ses tableaux et ceux où on collabore</field>
+        <field name="model_id" ref="model_stilla_board"/>
+        <field name="domain_force">['|', ('owner_id', '=', user.id), ('member_ids.user_id', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('group_stilla_user')), (4, ref('base.group_user'))]"/>
+    </record>
+    <record id="rule_comment_owner" model="ir.rule">
+        <field name="name">Stilla : commentaires de ses tableaux</field>
+        <field name="model_id" ref="model_stilla_comment"/>
+        <field name="domain_force">['|', ('board_id.owner_id', '=', user.id), ('board_id.member_ids.user_id', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('group_stilla_user')), (4, ref('base.group_user'))]"/>
+    </record>
+    <record id="rule_photo_owner" model="ir.rule">
+        <field name="name">Stilla : ses propres photos</field>
+        <field name="model_id" ref="model_stilla_photo"/>
+        <field name="domain_force">[('owner_id', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('group_stilla_user')), (4, ref('base.group_user'))]"/>
+    </record>
+
+    <record id="rule_member_owner" model="ir.rule">
+        <field name="name">Stilla : collaborateurs de ses tableaux</field>
+        <field name="model_id" ref="model_stilla_member"/>
+        <field name="domain_force">['|', ('board_id.owner_id', '=', user.id), ('board_id.member_ids.user_id', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('group_stilla_user')), (4, ref('base.group_user'))]"/>
+    </record>
+    <record id="rule_member_admin" model="ir.rule">
+        <field name="name">Stilla : tous les collaborateurs (administrateur)</field>
+        <field name="model_id" ref="model_stilla_member"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('base.group_system'))]"/>
+    </record>
+
+    <!-- Administrators see every board in the ERP (the app itself still shows each person only their own). -->
+    <record id="rule_board_admin" model="ir.rule">
+        <field name="name">Stilla : tous les tableaux (administrateur)</field>
+        <field name="model_id" ref="model_stilla_board"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('base.group_system'))]"/>
+    </record>
+    <record id="rule_comment_admin" model="ir.rule">
+        <field name="name">Stilla : tous les commentaires (administrateur)</field>
+        <field name="model_id" ref="model_stilla_comment"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('base.group_system'))]"/>
+    </record>
+    <record id="rule_photo_admin" model="ir.rule">
+        <field name="name">Stilla : toutes les photos (administrateur)</field>
+        <field name="model_id" ref="model_stilla_photo"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('base.group_system'))]"/>
+    </record>
+</odoo>

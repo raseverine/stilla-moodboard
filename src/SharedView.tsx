@@ -2,18 +2,27 @@ import { useEffect, useRef, useState } from 'react';
 import type { Item, PhotoItem, Shape, SharedBoard } from './types';
 import { contentCount, shapesOf } from './types';
 import Links from './Links';
-import { loadShared, sharedApprove, sharedComment } from './store';
+import { loadShared, sharedApprove, sharedCall, sharedComment } from './store';
 import PhotoImg from './PhotoImg';
 import { StaticTodo } from './Todo';
+import ChatWindow, { useMessages, useUnread } from './ChatWindow';
+import { glyphs } from './ToolRail';
+import type { Comment } from './types';
 
 /** What a client sees from a share link: the board, read-only, with comments and approval. */
 export default function SharedView({ token }: { token: string }) {
   const [board, setBoard] = useState<SharedBoard | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
-  const [author, setAuthor] = useState(() => localStorage.getItem('stilla-author') ?? '');
-  const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
+  const [chat, setChat] = useState<'open' | 'min' | 'closed'>('closed');
+  // One request every few seconds keeps both the board and its discussion fresh.
+  const { msgs, reload: reloadChat } = useMessages(token, () => loadShared(token).then((b) => {
+    if (b) setBoard(b);
+    return b?.comments ?? [];
+  }));
+  const isMine = (c: Comment) => !c.from_owner && c.author === (localStorage.getItem('stilla-author') ?? '');
+  const unread = useUnread('s:' + token, msgs, chat === 'open', isMine);
 
   const reload = () => loadShared(token).then(setBoard).catch((e) => setError(e.message));
   useEffect(() => { reload(); }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -22,18 +31,6 @@ export default function SharedView({ token }: { token: string }) {
   if (!board) return <div className="page"><p className="body hint">Ce lien n’existe pas ou n’est plus partagé.</p></div>;
 
   const canComment = board.share_mode === 'comment';
-  const send = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!draft.trim()) return;
-    setBusy(true);
-    try {
-      localStorage.setItem('stilla-author', author);
-      await sharedComment(token, author, draft);
-      setDraft('');
-      await reload();
-    } catch (err) { setError((err as Error).message); }
-    setBusy(false);
-  };
   const approve = async () => {
     setBusy(true);
     try { await sharedApprove(token, !board.approved_at); await reload(); } catch (err) { setError((err as Error).message); }
@@ -53,36 +50,27 @@ export default function SharedView({ token }: { token: string }) {
       <StaticBoard items={board.items} onOpen={(id) => setViewing(photosOf(board.items).findIndex((p) => p.id === id))} />
       {viewing !== null && <Viewer photos={photosOf(board.items)} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />}
       {error && <p className="label" role="alert">{error}</p>}
-      <section className="client-grid">
-        <div className="label">Commentaires · {String(board.comments.length).padStart(2, '0')}</div>
-        <div className="span3">
-          {board.comments.map((c) => (
-            <div key={c.id} className="comment">
-              <span className="label">{c.author}{c.from_owner ? ' · Studio' : ''}</span>
-              <span className="body">{c.body}</span>
-            </div>
-          ))}
-          {board.comments.length === 0 && <p className="body dim2">Aucun commentaire pour l’instant.</p>}
-          {canComment && (
-            <>
-              <form onSubmit={send} className="comment-form">
-                <div>
-                  <label htmlFor="who" className="label">Votre nom</label>
-                  <input id="who" className="field choice" value={author} onChange={(e) => setAuthor(e.target.value)} maxLength={80} />
-                </div>
-                <div className="grow">
-                  <label htmlFor="com" className="label">Votre commentaire</label>
-                  <input id="com" className="field choice" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={2000} />
-                </div>
-                <button type="submit" className="choice" disabled={busy || !draft.trim()}>Envoyer</button>
-              </form>
-              <button className="approve" onClick={approve} disabled={busy}>
-                {board.approved_at ? 'Approuvé — annuler' : 'Approuver le board →'}
-              </button>
-            </>
-          )}
-        </div>
-      </section>
+      {canComment && (
+        <section className="client-grid">
+          <div className="label">Approbation</div>
+          <div className="span3">
+            <button className="approve" onClick={approve} disabled={busy}>
+              {board.approved_at ? 'Approuvé — annuler' : 'Approuver le board →'}
+            </button>
+          </div>
+        </section>
+      )}
+      {canComment && chat === 'closed' && (
+        <button className="chat-launch" onClick={() => setChat('open')} aria-label="Ouvrir la discussion">
+          {glyphs.chat}<span className="label">Discussion</span>
+          {unread > 0 && <span className="tool-badge">{unread > 9 ? '9+' : unread}</span>}
+        </button>
+      )}
+      {canComment && <ChatWindow open={chat} onOpen={setChat} onClose={() => setChat('closed')}
+        title={board.name} subtitle="Vous et le studio" askName
+        msgs={msgs} reload={reloadChat} isMine={isMine}
+        send={(body, who) => sharedComment(token, who, body)}
+        call={(announce, who) => sharedCall(token, announce, who)} />}
     </div>
   );
 }

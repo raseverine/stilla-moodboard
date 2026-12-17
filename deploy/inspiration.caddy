@@ -1,0 +1,16 @@
+# /etc/caddy/sites/inspiration.caddy — the Stilla app, with its API served by the Odoo ERP.
+inspiration.biinome.app {
+	# API and photos: the Odoo of erp.biinome.app (module « stilla »).
+	# Host is rewritten so Odoo's dbfilter picks the `erp` database; the session cookie
+	# stays on inspiration.biinome.app because the browser only talks to this domain.
+	handle /stilla/* {
+		reverse_proxy 127.0.0.1:8069 {
+			header_up Host erp.biinome.app
+			header_up X-Forwarded-Host erp.biinome.app
+		}
+	}
+	# The app itself (docker compose, nginx).
+	handle {
+		reverse_proxy 127.0.0.1:8088
+	}
+}

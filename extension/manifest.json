@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Stilla · Ajouter au mood board",
   "short_name": "Stilla",
-  "version": "1.0.0",
+  "version": "1.1.2",
   "description": "Clic droit sur une image › « Ajouter à Stilla » pour l'envoyer sur un de vos mood boards.",
   "permissions": ["contextMenus", "scripting", "storage", "tabs"],
   "host_permissions": ["<all_urls>"],
