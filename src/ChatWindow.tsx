@@ -25,6 +25,9 @@ export default function ChatWindow({ title, subtitle, isMine, msgs, reload, send
   const [author, setAuthor] = useState(() => localStorage.getItem('stilla-author') ?? '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  /** Address of the video room shown inside the window, while a call is on. */
+  const [room, setRoom] = useState('');
+  const [big, setBig] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
@@ -49,27 +52,36 @@ export default function ChatWindow({ title, subtitle, isMine, msgs, reload, send
     setBusy(false);
   };
 
-  // The window must open during the click (Safari blocks it otherwise), then go to the room.
+  // The call opens inside the window, so everyone stays on the board.
   const joinCall = async (announce: boolean) => {
     if (!call) return;
     if (askName && !author.trim()) { onOpen('open'); setErr('Indiquer votre nom pour rejoindre l’appel.'); return; }
-    const win = window.open('', 'stilla-appel', 'popup,width=1180,height=760');
     setErr('');
     try {
       if (askName) localStorage.setItem('stilla-author', author.trim());
-      const url = await call(announce, author.trim());
-      if (win) win.location.href = url; else window.open(url, '_blank');
+      const url = await call(announce && !room, author.trim());
+      setRoom(url);
+      onOpen('open');
       reload();
     } catch (error) {
-      win?.close();
       setErr((error as Error).message);
     }
   };
 
+  const hangUp = () => { setRoom(''); setBig(false); };
+
+  // Fallback when the browser refuses camera or microphone inside the page.
+  const popOut = () => {
+    window.open(room, 'stilla-appel', 'popup,width=1180,height=760');
+    hangUp();
+  };
+
   if (open === 'closed') return null;
 
+  const cls = 'chat-win' + (open === 'min' ? ' min' : '') + (room ? ' calling' : '') + (room && big ? ' big' : '');
+
   return (
-    <section className={'chat-win' + (open === 'min' ? ' min' : '')} aria-label="Discussion">
+    <section className={cls} aria-label="Discussion">
       <header className="chat-win-head">
         <button className="chat-win-who" onClick={() => onOpen(open === 'min' ? 'open' : 'min')}
           aria-expanded={open === 'open'}>
@@ -80,7 +92,8 @@ export default function ChatWindow({ title, subtitle, isMine, msgs, reload, send
           </span>
         </button>
         {call && (
-          <button className="chat-win-btn" onClick={() => joinCall(true)} title="Appel vidéo" aria-label="Lancer un appel vidéo">
+          <button className={'chat-win-btn' + (room ? ' on' : '')} onClick={() => (room ? hangUp() : joinCall(true))}
+            title={room ? 'Raccrocher' : 'Appel vidéo'} aria-label={room ? 'Raccrocher' : 'Lancer un appel vidéo'}>
             <svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.25" aria-hidden="true">
               <rect x="1.5" y="4" width="9" height="8" /><path d="M10.5 7l4-2.5v7l-4-2.5" />
             </svg>
@@ -92,10 +105,22 @@ export default function ChatWindow({ title, subtitle, isMine, msgs, reload, send
             {open === 'min' ? <path d="M3 10l5-5 5 5" fill="none" /> : <path d="M3 8h10" />}
           </svg>
         </button>
-        <button className="chat-win-btn" onClick={onClose} title="Fermer" aria-label="Fermer">
+        <button className="chat-win-btn" onClick={() => { hangUp(); onClose(); }} title="Fermer" aria-label="Fermer">
           <svg viewBox="0 0 16 16" width="16" height="16" stroke="currentColor" strokeWidth="1.25" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" /></svg>
         </button>
       </header>
+      {room && (
+        // Stays mounted while the window is reduced, so the call goes on.
+        <div className="chat-call-pane" hidden={open === 'min'}>
+          <iframe src={room} title="Appel vidéo"
+            allow="camera; microphone; display-capture; autoplay; fullscreen; clipboard-write" allowFullScreen />
+          <div className="chat-call-bar">
+            <button className="label" onClick={() => setBig(!big)}>{big ? 'Réduire l’appel' : 'Agrandir l’appel'}</button>
+            <button className="label" onClick={popOut}>Ouvrir à part</button>
+            <button className="label chat-hangup" onClick={hangUp}>Raccrocher</button>
+          </div>
+        </div>
+      )}
       {open === 'open' && <>
         <div className="chat-win-list" ref={list}>
           {msgs.length === 0 && <p className="body dim2 chat-empty">Aucun message pour l’instant. Écrivez le premier.</p>}
@@ -112,7 +137,7 @@ export default function ChatWindow({ title, subtitle, isMine, msgs, reload, send
                   {newDay && <p className="chat-stamp label dim2">{stamp(c.created_at)}</p>}
                   <div className="chat-call">
                     <span className="label">{mine ? 'Vous avez' : c.author} {mine ? 'lancé un appel vidéo' : c.body} · {time(c.created_at)}</span>
-                    {call && <button className="label" onClick={() => joinCall(false)}>Rejoindre →</button>}
+                    {call && !room && <button className="label" onClick={() => joinCall(false)}>Rejoindre →</button>}
                   </div>
                 </div>
               );
