@@ -183,3 +183,12 @@ export async function sharedComment(token: string, author: string, body: string)
 export async function sharedApprove(token: string, approved: boolean): Promise<void> {
   await post(`/s/${encodeURIComponent(token)}/approve`, { approved });
 }
+
+/** Address of the board's video room (Odoo Discuss). */
+export async function boardCall(boardId: string, announce: boolean): Promise<string> {
+  return (await post<{ url: string }>(`/boards/${encodeURIComponent(boardId)}/call`, { announce })).url;
+}
+
+export async function sharedCall(token: string, announce: boolean, author: string): Promise<string> {
+  return (await post<{ url: string }>(`/s/${encodeURIComponent(token)}/call`, { announce, author })).url;
+}

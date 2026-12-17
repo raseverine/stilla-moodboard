@@ -42,9 +42,13 @@ export async function upload(file: Blob): Promise<string> {
   return id;
 }
 
-export const session = () => get<{ user: User | null; signup_open: boolean }>('/session');
-export const login = (email: string, password: string) => post<{ user: User }>('/login', { email, password });
-export const signup = (email: string, password: string, name: string) => post<{ user: User }>('/signup', { email, password, name });
+/** Whoever is signed in (null for a client on a share link). */
+export let me: User | null = null;
+const keep = <T extends { user: User | null }>(r: T) => { me = r.user; return r; };
+
+export const session = () => get<{ user: User | null; signup_open: boolean }>('/session').then(keep);
+export const login = (email: string, password: string) => post<{ user: User }>('/login', { email, password }).then(keep);
+export const signup = (email: string, password: string, name: string) => post<{ user: User }>('/signup', { email, password, name }).then(keep);
 export const resetPassword = (email: string) => post<{ ok: true }>('/reset', { email });
 export const changePassword = (old_password: string, password: string) => post<{ user: User }>('/password', { old_password, password });
 export const logout = () => post<{ ok: true }>('/logout');

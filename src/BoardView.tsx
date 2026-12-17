@@ -15,6 +15,10 @@ import { GRID, align, distribute, snapMove, snapResize, unionBox } from './layou
 import type { AlignMode, Box, Guide } from './layout';
 import { online } from './store';
 import SharePanel from './SharePanel';
+import ChatWindow, { useMessages, useUnread } from './ChatWindow';
+import { me } from './odoo';
+import { boardCall, ownerComments, ownerReply } from './store';
+import type { Comment } from './types';
 import ToolRail, { glyphs } from './ToolRail';
 import ShootMode from './ShootMode';
 import type { Placeable } from './ToolRail';
@@ -59,6 +63,11 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
   const pinching = useRef(false);
   const [busy, setBusy] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [chat, setChat] = useState<'open' | 'min' | 'closed'>('closed');
+  const chatOn = online;
+  const { msgs, reload: reloadChat } = useMessages(board.id, () => (chatOn ? ownerComments(board.id) : Promise.resolve([])));
+  const isMine = (c: Comment) => c.from_owner && (c.author_id ? c.author_id === me?.id : board.role !== 'editor');
+  const unread = useUnread(board.id, msgs, chat === 'open', isMine);
   const [shooting, setShooting] = useState(false);
   // Photo whose internal note is being written.
   const [annotating, setAnnotating] = useState<string | null>(null);
@@ -600,6 +609,9 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
         bottom={[
           { id: 'multi', label: 'Plusieurs', glyph: glyphs.multi, pressed: multi, className: 'touch-only',
             onClick: () => { setMulti(!multi); if (multi) setSel([]); }, title: 'Sélection multiple' },
+          ...(chatOn ? [{ id: 'chat', label: 'Discussion', glyph: glyphs.chat, pressed: chat !== 'closed', badge: unread,
+            onClick: () => setChat(chat === 'open' ? 'closed' : 'open'),
+            title: 'Discuter du board avec vos collaborateurs et le client' }] : []),
           { id: 'grid', label: 'Grille', glyph: glyphs.grid, pressed: grid, onClick: () => setGrid(!grid),
             title: 'Les éléments s’accrochent à la grille. Alt pendant le déplacement : pas d’aimant.' },
         ]}
@@ -614,7 +626,14 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
           return true;
         }} />
       <div className="stage-wrap">
-      {sharing && <SharePanel board={board} onChange={onChange} onClose={() => setSharing(false)} />}
+      {sharing && <SharePanel board={board} onChange={onChange} onClose={() => setSharing(false)}
+        onChat={() => { setSharing(false); setChat('open'); }} />}
+      {chatOn && <ChatWindow open={chat} onOpen={setChat} onClose={() => setChat('closed')}
+        title={board.name || 'Sans titre'}
+        subtitle={participants(board)}
+        msgs={msgs} reload={reloadChat} isMine={isMine}
+        send={(body) => ownerReply(board.id, body)}
+        call={(announce) => boardCall(board.id, announce)} />}
       <div ref={stage} className="stage"
         onPointerDown={(e) => {
           const t = e.target as HTMLElement;
@@ -741,4 +760,14 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
       </div>
     </div>
   );
+}
+
+/** « Vous, Léa et le client » : who reads this board's discussion. */
+function participants(b: Board) {
+  const people = [b.role === 'editor' ? (b.ownerName ?? 'Studio') : 'Vous',
+    ...(b.members ?? []).map((m) => m.name ?? m.email.split('@')[0])];
+  if (b.role === 'editor') people.unshift('Vous');
+  const who = [...new Set(people)];
+  if (b.shareToken && b.shareMode === 'comment') who.push('le client');
+  return who.length > 1 ? who.slice(0, -1).join(', ') + ' et ' + who[who.length - 1] : 'Discussion du board';
 }

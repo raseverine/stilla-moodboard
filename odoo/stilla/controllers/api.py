@@ -376,6 +376,18 @@ class StillaApi(http.Controller):
         })
         return {'comments': [c._to_api() for c in board.comment_ids.sorted('id')]}
 
+    @http.route('/stilla/api/boards/<string:key>/call', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(login=True, write=True)
+    def board_call(self, key):
+        board = self._board(key)
+        url = board._call_url(request.env.user)
+        if _body().get('announce'):
+            request.env['stilla.comment'].sudo().create({
+                'board_id': board.id, 'author': request.env.user.name or 'Studio', 'from_owner': True,
+                'author_id': request.env.uid, 'kind': 'call', 'body': 'a lancé un appel vidéo',
+            })
+        return {'url': url}
+
     # ----------------------------------------------------------------- photos
 
     @http.route('/stilla/api/photos', type='http', auth='public', methods=['POST'], csrf=False)
@@ -461,6 +473,19 @@ class StillaApi(http.Controller):
         board = self._shared(token, need_comment=True)
         request.env['stilla.comment'].sudo().create({'board_id': board.id, 'author': author, 'body': body})
         return {'ok': True}
+
+    @http.route('/stilla/api/s/<string:token>/call', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(write=True)
+    def shared_call(self, token):
+        board = self._shared(token, need_comment=True)
+        url = board._call_url()
+        data = _body()
+        if data.get('announce'):
+            request.env['stilla.comment'].sudo().create({
+                'board_id': board.id, 'author': (data.get('author') or '').strip()[:80] or 'Client',
+                'kind': 'call', 'body': 'a lancé un appel vidéo',
+            })
+        return {'url': url}
 
     @http.route('/stilla/api/s/<string:token>/approve', type='http', auth='public', methods=['POST'], csrf=False)
     @endpoint(write=True)

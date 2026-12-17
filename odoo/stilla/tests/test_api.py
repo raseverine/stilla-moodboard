@@ -186,3 +186,24 @@ class TestStillaApi(HttpCase):
                             ('http://10.0.0.1/a.jpg', 403), ('http://localhost/a.jpg', 403)):
             self.assertEqual(self.call('/stilla/api/photos/import', {'url': url})[0], status, url)
             self.assertEqual(self.url_open('/stilla/api/photos/remote?url=' + url).status_code, status, url)
+
+    def test_09_video_call(self):
+        self.signup('max@example.com')
+        self.call('/stilla/api/boards/save', {'id': 'board-call', 'name': 'Shooting', 'items': [],
+                                               'share_token': 'tok_call_1234', 'share_mode': 'comment'})
+        st, r = self.call('/stilla/api/boards/board-call/call', {'announce': True})
+        self.assertEqual(st, 200, r)
+        board = self.env['stilla.board'].search([('key', '=', 'board-call')])
+        channel = board.call_channel_id
+        self.assertTrue(channel)
+        self.assertEqual(channel.default_display_mode, 'video_full_screen')
+        self.assertTrue(r['url'].endswith(channel.invitation_url))
+        self.assertIn(board.owner_id.partner_id, channel.channel_member_ids.partner_id)
+        comments = self.call('/stilla/api/boards/board-call/comments')[1]['comments']
+        self.assertEqual([(c['kind'], c['body']) for c in comments], [('call', 'a lancé un appel vidéo')])
+        # Same room every time; the client joins it from the link, as a guest.
+        self.assertEqual(self.call('/stilla/api/boards/board-call/call', {})[1]['url'], r['url'])
+        self.call('/stilla/api/logout', {})
+        st, r2 = self.call('/stilla/api/s/tok_call_1234/call', {'author': 'Cliente'})
+        self.assertEqual((st, r2['url']), (200, r['url']))
+        self.assertEqual(self.url_open(channel.invitation_url).status_code, 200)

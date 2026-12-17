@@ -26,6 +26,8 @@ class StillaBoard(models.Model):
     # Bumped on every save, so two people editing the same board never overwrite each other.
     version = fields.Integer('Version', default=1, readonly=True)
     share_url = fields.Char('Lien client', compute='_compute_share_url')
+    # Video calls run in Odoo Discuss: one meeting room per board, created on the first call.
+    call_channel_id = fields.Many2one('discuss.channel', 'Salle d’appel', copy=False, ondelete='set null')
 
     _key_unique = models.Constraint('UNIQUE(key)', "Cet identifiant de tableau existe déjà.")
     _token_unique = models.Constraint('UNIQUE(share_token)', 'Ce lien client existe déjà.')
@@ -59,6 +61,27 @@ class StillaBoard(models.Model):
             'created_at': _iso(self.create_date),
             'updated_at': _iso(self.client_updated_at or self.write_date),
         }
+
+    def _call_url(self, user=None):
+        """Address of the board's video room (Odoo Discuss), creating it the first time.
+        Anyone with the address joins: the studio's accounts directly, the client as a guest."""
+        self.ensure_one()
+        board = self.sudo()
+        channel = board.call_channel_id
+        if not channel:
+            partners = (board.owner_id | board.member_ids.user_id).partner_id
+            channel = self.env['discuss.channel'].sudo().create({
+                'name': f'Stilla · {board.name or "Mood board"}',
+                'channel_type': 'channel',
+                'group_public_id': False,
+                'default_display_mode': 'video_full_screen',
+            })
+            channel._add_members(partners=partners)
+            board.call_channel_id = channel
+        if user and not user._is_public() and user.partner_id not in channel.channel_member_ids.partner_id:
+            channel._add_members(partners=user.partner_id)
+        base = self.env['ir.config_parameter'].sudo().get_param('web.base.url', '').rstrip('/')
+        return base + channel.invitation_url
 
     def _to_shared(self):
         """What a client sees through the share link: never the internal photo notes."""
@@ -109,12 +132,14 @@ class StillaComment(models.Model):
     # True for the studio side (owner or collaborator), False for the client link.
     from_owner = fields.Boolean('Du studio')
     author_id = fields.Many2one('res.users', 'Compte', ondelete='set null')
+    # 'call': "X started a video call", shown with a button to join.
+    kind = fields.Selection([('text', 'Message'), ('call', 'Appel vidéo')], default='text', required=True)
     body = fields.Text('Message', required=True)
 
     def _to_api(self):
         self.ensure_one()
         return {
-            'id': self.id, 'author': self.author, 'from_owner': self.from_owner,
+            'id': self.id, 'author': self.author, 'from_owner': self.from_owner, 'author_id': self.author_id.id or None, 'kind': self.kind,
             'body': self.body, 'created_at': _iso(self.create_date),
         }
 

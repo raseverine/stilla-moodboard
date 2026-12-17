@@ -1,14 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import type { Board, Comment, Member } from './types';
-import { inviteMember, newShareToken, ownerComments, ownerReply, removeMember, shareUrl } from './store';
+import { useEffect, useState } from 'react';
+import type { Board, Member } from './types';
+import { inviteMember, newShareToken, removeMember, shareUrl } from './store';
 
 /**
  * Sharing a board: collaborators who edit it with you, the client link, and one discussion
  * that you, your collaborators and the client all see.
  */
-export default function SharePanel({ board, onChange, onClose }: { board: Board; onChange: (b: Board) => void; onClose: () => void }) {
-  const [comments, setComments] = useState<Comment[]>([]);
-  const [reply, setReply] = useState('');
+export default function SharePanel({ board, onChange, onClose, onChat }: { board: Board; onChange: (b: Board) => void; onClose: () => void; onChat: () => void }) {
   const [copied, setCopied] = useState(false);
   const [to, setTo] = useState('');
   const [invite, setInvite] = useState('');
@@ -16,22 +14,18 @@ export default function SharePanel({ board, onChange, onClose }: { board: Board;
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const owner = board.role !== 'editor';
-  const reload = () => ownerComments(board.id).then(setComments).catch(() => {});
-  useEffect(() => {
-    reload();
-    // The discussion is live: new messages show up without reopening the panel.
-    const t = window.setInterval(() => { if (!document.hidden) reload(); }, 4000);
-    return () => clearInterval(t);
-  }, [board.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setMembers(board.members ?? []); }, [board.members]);
-  const chat = useRef<HTMLDivElement>(null);
-  useEffect(() => { chat.current?.scrollTo(0, chat.current.scrollHeight); }, [comments.length]);
 
   const doInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true); setErr('');
     try {
-      const list = await inviteMember(board.id, invite.trim());
+      // A board created a moment ago may still be on its way to the server: wait for it once.
+      const list = await inviteMember(board.id, invite.trim()).catch(async (error) => {
+        if ((error as { status?: number }).status !== 404) throw error;
+        await new Promise((r) => setTimeout(r, 1200));
+        return inviteMember(board.id, invite.trim());
+      });
       setMembers(list);
       onChange({ ...board, members: list });
       setInvite('');
@@ -69,18 +63,6 @@ export default function SharePanel({ board, onChange, onClose }: { board: Board;
       + 'Au plaisir,';
     location.href = `mailto:${to.split(/[\s,;]+/).filter(Boolean).join(',')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   };
-  const send = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!reply.trim()) return;
-    setBusy(true);
-    try {
-      await ownerReply(board.id, reply.trim());
-      setReply('');
-      await reload();
-    } catch (error) { setErr((error as Error).message); }
-    setBusy(false);
-  };
-
   const mailForm = (
           <form onSubmit={mailTo} className="comment-form share-mail">
             <div className="grow">
@@ -123,26 +105,10 @@ export default function SharePanel({ board, onChange, onClose }: { board: Board;
   const discussion = (
     <section className="share-section">
       <p className="label share-head">
-        Discussion · {String(comments.length).padStart(2, '0')}
-        {token && <> · {board.approvedAt ? 'Approuvé par le client' : 'Pas encore approuvé'}</>}
+        Discussion{token && <> · {board.approvedAt ? 'Approuvé par le client' : 'Pas encore approuvé'}</>}
       </p>
-      <p className="label dim2">Vue par vous, vos collaborateurs{token && mode === 'comment' ? ' et le client (lien)' : ''}.</p>
-      <div className="chat" ref={chat}>
-        {comments.map((c) => (
-          <div key={c.id} className={'chat-msg' + (c.from_owner ? ' studio' : '')}>
-            <span className="label">{c.author}{c.from_owner ? '' : ' · Client'} · {new Date(c.created_at).toLocaleString('fr-CA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
-            <span className="body">{c.body}</span>
-          </div>
-        ))}
-        {comments.length === 0 && <p className="body dim2">Aucun message pour l’instant.</p>}
-      </div>
-      <form onSubmit={send} className="comment-form">
-        <div className="grow">
-          <label htmlFor="reply" className="label">Message</label>
-          <input id="reply" className="field choice" value={reply} maxLength={2000} onChange={(e) => setReply(e.target.value)} />
-        </div>
-        <button type="submit" className="choice" disabled={busy || !reply.trim()}>Envoyer</button>
-      </form>
+      <p className="body">Un fil commun avec vos collaborateurs{token && mode === 'comment' ? ' et le client' : ''}.</p>
+      <button className="action" onClick={onChat}>Ouvrir la discussion →</button>
     </section>
   );
 
