@@ -9,6 +9,7 @@ a browser cannot send either cross-site without a CORS preflight, which
 Odoo does not grant, so a foreign page cannot act with someone's session.
 """
 import base64
+import datetime
 import ipaddress
 import socket
 from urllib.parse import urljoin, urlparse
@@ -91,6 +92,16 @@ def _body():
 def _me():
     user = request.env.user
     return {'id': user.id, 'name': user.name, 'email': user.email or user.login}
+
+
+def _parse_date(value):
+    """A day as 'YYYY-MM-DD', or nothing."""
+    if not value:
+        return False
+    try:
+        return datetime.date.fromisoformat(str(value)[:10])
+    except ValueError:
+        raise ApiError('Date invalide.')
 
 
 def _parse_dt(value):
@@ -283,6 +294,8 @@ class StillaApi(http.Controller):
             'items': items,
             'client_updated_at': _parse_dt(data.get('updated_at')) or fields.Datetime.now(),
         }
+        if 'shoot_date' in data:
+            vals['shoot_date'] = _parse_date(data.get('shoot_date'))
         existing = request.env['stilla.board'].sudo().search([('key', '=', key)], limit=1)
         board = existing and request.env['stilla.board'].search([('id', '=', existing.id)] + self._mine())
         if existing and not board:

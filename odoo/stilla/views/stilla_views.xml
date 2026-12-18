@@ -35,6 +35,7 @@
                             <field name="share_url" widget="url"/>
                             <field name="share_mode"/>
                             <field name="approved_at"/>
+                            <field name="shoot_date"/>
                         </group>
                     </group>
                     <notebook>

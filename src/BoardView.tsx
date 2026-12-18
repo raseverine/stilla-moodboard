@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { nanoid } from 'nanoid';
 import type { Board, Item, Shape } from './types';
-import { contentCount, isShape, shapesOf } from './types';
+import { contentCount, isShape, shapesOf, shootLabel } from './types';
 import Links from './Links';
 import { imageUrl, deleteImage } from './store';
 import { extractPalette } from './colors';
@@ -501,8 +501,12 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
       {shooting && <ShootMode board={board} onChange={onChange} onClose={() => setShooting(false)} />}
       <header className="bar label">
         <a href="#/">← Boards</a>
-        <input className="name-input label" aria-label="Nom du board" value={board.name}
-          onChange={(e) => onChange({ ...board, name: e.target.value })} />
+        <span className="board-title">
+          <input className="name-input label" aria-label="Nom du board" value={board.name} placeholder="Sans titre"
+            size={Math.max(8, board.name.length + 1)}
+            onChange={(e) => onChange({ ...board, name: e.target.value })} />
+          <ShootDate value={board.shootDate ?? null} onChange={(shootDate) => onChange({ ...board, shootDate })} />
+        </span>
         <span className="count">{contentCount(board.items)} éléments · {busy ? 'Import…' : saved ? 'Enregistré' : 'Enregistrement…'}</span>
         <span className="end gap">
           <button onClick={() => changeZoom(-1)} aria-label="Dézoomer">−</button>
@@ -771,3 +775,22 @@ function participants(b: Board) {
   if (b.shareToken && b.shareMode === 'comment') who.push('le client');
   return who.length > 1 ? who.slice(0, -1).join(', ') + ' et ' + who[who.length - 1] : 'Discussion du board';
 }
+
+/** « Shooting le 12 janv. 2027 »: click to pick the day, empty to remove it. */
+function ShootDate({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
+  const [editing, setEditing] = useState(false);
+  if (editing) {
+    return (
+      <input type="date" className="shoot-date label" aria-label="Date du shooting" autoFocus defaultValue={value ?? ''}
+        onChange={(e) => onChange(e.target.value || null)}
+        onBlur={() => setEditing(false)}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') setEditing(false); }} />
+    );
+  }
+  return (
+    <button className="shoot-date label" onClick={() => setEditing(true)} title="Date du shooting">
+      {value ? 'Shooting le ' + shootLabel(value) : '+ Date du shooting'}
+    </button>
+  );
+}
+

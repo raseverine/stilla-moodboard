@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Board } from './types';
 import { imageUrl, online } from './store';
-import { contentCount } from './types';
+import { contentCount, shootLabel } from './types';
 import { logout } from './odoo';
 
 const fmt = (t: number) => {
@@ -31,7 +31,8 @@ export default function BoardList({ boards, onCreate }: { boards: Board[]; onCre
               <span>{String(i + 1).padStart(2, '0')} · {fmt(b.updatedAt)}</span>
               <span>{contentCount(b.items)} éléments</span>
             </span>
-            <span className="choice">{b.name}</span>
+            <span className="choice accent">{b.name}</span>
+            {b.shootDate && <span className="label accent">Shooting le {shootLabel(b.shootDate)}</span>}
             <span className="label">{b.role === 'editor' ? `Partagé par ${b.ownerName ?? '…'}`
               : [b.shareToken ? (b.approvedAt ? 'Lien client · Approuvé' : 'Lien client') : '',
                  b.members?.length ? `${b.members.length} collaborateur${b.members.length > 1 ? 's' : ''}` : '']

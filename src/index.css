@@ -1,6 +1,6 @@
 /* Stilla: one background, one ink, hairlines, square corners, no icons. */
 :root {
-  --bg: #f2f3f5; --ink: #1c1c1e; --dim: #8e9094; --dim2: #5d6066; --line: #c6c8cc; --tint: #e4e5e8;
+  --bg: #f2f3f5; --ink: #1c1c1e; --dim: #8e9094; --dim2: #5d6066; --line: #c6c8cc; --tint: #e4e5e8; --bronze: #7a5c24;
   font-family: 'Saira', system-ui, sans-serif;
   color: var(--ink); background: var(--bg);
 }
@@ -38,6 +38,14 @@ input, textarea { font: inherit; color: inherit; background: transparent; border
 .board { height: 100%; display: flex; flex-direction: column; }
 .board > .bar { padding: 24px 40px 10px; }
 .name-input { width: 100%; padding: 0; }
+.board-title { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
+.board-title .name-input { width: auto; min-width: 0; max-width: 60%; color: var(--bronze); }
+.board-title .name-input::placeholder { color: var(--bronze); opacity: .6; }
+.shoot-date { color: var(--bronze); white-space: nowrap; padding: 0; }
+.shoot-date:hover { text-decoration: underline; }
+input.shoot-date { border: 0; border-bottom: 1px solid var(--bronze); background: none; font: inherit; }
+.accent { color: var(--bronze); }
+.title-date { display: block; margin-top: 6px; font-size: 13px; line-height: 16px; letter-spacing: .08em; }
 .toolbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; align-items: center; min-height: 54px; padding: 0 40px; border-bottom: 1px solid var(--line); font-size: 22px; line-height: 26px; }
 .toolbar button { text-align: left; min-height: 44px; }
 .stage { flex: 1; overflow: auto; position: relative; min-width: 0; }
@@ -138,7 +146,7 @@ input, textarea { font: inherit; color: inherit; background: transparent; border
   .thumbs { gap: 28px 12px; }
   .board { height: 100dvh; }
   .board > .bar { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 12px 16px 8px; }
-  .board > .bar .name-input { flex: 1; min-width: 0; order: 1; }
+  .board > .bar .board-title { flex: 1; min-width: 0; order: 1; }
   .board > .bar > a { order: 0; }
   .board > .bar .count { display: none; }
   .board > .bar .end { order: 2; width: 100%; justify-content: space-between; gap: 10px; }

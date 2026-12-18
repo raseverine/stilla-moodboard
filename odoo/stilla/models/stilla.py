@@ -20,6 +20,7 @@ class StillaBoard(models.Model):
     share_mode = fields.Selection(
         [('read', 'Lecture'), ('comment', 'Commentaires')], 'Mode du lien', required=True, default='comment')
     approved_at = fields.Datetime('Approuvé le')
+    shoot_date = fields.Date('Date du shooting')
     client_updated_at = fields.Datetime('Modifié le', default=fields.Datetime.now)
     comment_ids = fields.One2many('stilla.comment', 'board_id', 'Discussion')
     member_ids = fields.One2many('stilla.member', 'board_id', 'Collaborateurs')
@@ -58,6 +59,7 @@ class StillaBoard(models.Model):
             'share_token': (self.share_token or None) if owner else None,
             'share_mode': self.share_mode,
             'approved_at': _iso(self.approved_at),
+            'shoot_date': self.shoot_date.isoformat() if self.shoot_date else None,
             'created_at': _iso(self.create_date),
             'updated_at': _iso(self.client_updated_at or self.write_date),
         }
@@ -94,6 +96,7 @@ class StillaBoard(models.Model):
             'items': items,
             'share_mode': self.share_mode,
             'approved_at': _iso(self.approved_at),
+            'shoot_date': self.shoot_date.isoformat() if self.shoot_date else None,
             'updated_at': _iso(self.client_updated_at or self.write_date),
             'comments': [c._to_api() for c in self.comment_ids.sorted('id')],
         }

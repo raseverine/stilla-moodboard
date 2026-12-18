@@ -13,7 +13,7 @@ export const online = odooOn;
 
 type Row = {
   id: string; name: string; items: Board['items']; share_token: string | null; share_mode: 'read' | 'comment';
-  approved_at: string | null; created_at: string; updated_at: string;
+  approved_at: string | null; shoot_date?: string | null; created_at: string; updated_at: string;
   version: number; role: 'owner' | 'editor'; owner_name: string; members: Member[];
 };
 const fromRow = (r: Row): Board => {
@@ -21,7 +21,7 @@ const fromRow = (r: Row): Board => {
   bases.set(r.id, r.items);
   return {
     id: r.id, name: r.name, items: r.items, shareToken: r.share_token, shareMode: r.share_mode,
-    approvedAt: r.approved_at, createdAt: Date.parse(r.created_at), updatedAt: Date.parse(r.updated_at),
+    approvedAt: r.approved_at, shootDate: r.shoot_date ?? null, createdAt: Date.parse(r.created_at), updatedAt: Date.parse(r.updated_at),
     version: r.version, role: r.role, ownerName: r.owner_name, members: r.members,
   };
 };
@@ -64,7 +64,7 @@ export async function saveBoard(b: Board, all: Board[]): Promise<Board | void> {
       try {
         const { board } = await post<{ board: Row }>('/boards/save', {
           id: cur.id, name: cur.name, items: cur.items, share_token: cur.shareToken ?? null,
-          share_mode: cur.shareMode ?? 'comment', updated_at: new Date(cur.updatedAt).toISOString(),
+          share_mode: cur.shareMode ?? 'comment', shoot_date: cur.shootDate ?? null, updated_at: new Date(cur.updatedAt).toISOString(),
           base_version: cur.version ?? null,
         });
         return fromRow(board);

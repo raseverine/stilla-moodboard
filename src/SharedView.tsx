@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Item, PhotoItem, Shape, SharedBoard } from './types';
-import { contentCount, shapesOf } from './types';
+import { contentCount, shapesOf, shootLabel } from './types';
 import Links from './Links';
 import { loadShared, sharedApprove, sharedCall, sharedComment } from './store';
 import PhotoImg from './PhotoImg';
@@ -46,7 +46,7 @@ export default function SharedView({ token }: { token: string }) {
         <span>{contentCount(board.items)} éléments</span>
         <span className="end">{board.approved_at ? 'Approuvé · ' + fmt(board.approved_at) : canComment ? 'En attente d’approbation' : 'Lecture seule'}</span>
       </header>
-      <h1 className="title">{board.name}</h1>
+      <h1 className="title accent">{board.name}{board.shoot_date && <span className="title-date">Shooting le {shootLabel(board.shoot_date)}</span>}</h1>
       <StaticBoard items={board.items} onOpen={(id) => setViewing(photosOf(board.items).findIndex((p) => p.id === id))} />
       {viewing !== null && <Viewer photos={photosOf(board.items)} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />}
       {error && <p className="label" role="alert">{error}</p>}

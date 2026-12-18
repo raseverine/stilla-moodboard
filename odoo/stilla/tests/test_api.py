@@ -207,3 +207,18 @@ class TestStillaApi(HttpCase):
         st, r2 = self.call('/stilla/api/s/tok_call_1234/call', {'author': 'Cliente'})
         self.assertEqual((st, r2['url']), (200, r['url']))
         self.assertEqual(self.url_open(channel.invitation_url).status_code, 200)
+
+    def test_10_shoot_date(self):
+        self.signup('date@example.com')
+        st, r = self.call('/stilla/api/boards/save', {'id': 'board-date', 'name': 'Mode', 'items': [],
+                                                       'shoot_date': '2027-01-12', 'share_token': 'tok_date123456'})
+        self.assertEqual(st, 200, r)
+        self.assertEqual(r['board']['shoot_date'], '2027-01-12')
+        self.assertEqual(self.call('/stilla/api/s/tok_date123456')[1]['board']['shoot_date'], '2027-01-12')
+        # Saving without the field keeps it; null removes it; garbage is refused.
+        r = self.call('/stilla/api/boards/save', {'id': 'board-date', 'name': 'Mode', 'items': []})[1]
+        self.assertEqual(r['board']['shoot_date'], '2027-01-12')
+        self.assertEqual(self.call('/stilla/api/boards/save', {'id': 'board-date', 'name': 'Mode', 'items': [],
+                                                                'shoot_date': 'demain'})[0], 400)
+        r = self.call('/stilla/api/boards/save', {'id': 'board-date', 'name': 'Mode', 'items': [], 'shoot_date': None})[1]
+        self.assertIsNone(r['board']['shoot_date'])
