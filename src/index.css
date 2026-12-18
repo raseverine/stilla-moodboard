@@ -111,7 +111,8 @@ input.shoot-date { border: 0; border-bottom: 1px solid var(--bronze); background
 @media (max-width: 900px) { .client-grid { grid-template-columns: 1fr; } .span3 { grid-column: auto; } .comment { grid-template-columns: 1fr; gap: 6px; } }
 
 /* Sections and links */
-.item-section { border: 1px solid var(--line); background: rgba(228, 229, 232, 0.35); cursor: grab; }
+.item-section { border: 1px solid rgba(122, 92, 36, 0.35); background: rgba(122, 92, 36, 0.08); cursor: grab; }
+.item-section .section-title { color: var(--bronze); }
 .item-section.sel { outline-offset: 0; }
 .section-title { position: absolute; left: 0; top: -22px; padding: 0; background: transparent; cursor: text; max-width: 100%; }
 .static-board .section-title { cursor: default; }
