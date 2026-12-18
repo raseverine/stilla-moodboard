@@ -37,6 +37,7 @@ input, textarea { font: inherit; color: inherit; background: transparent; border
 /* Board */
 .board { height: 100%; display: flex; flex-direction: column; }
 .board > .bar { padding: 24px 40px 10px; }
+.board > .bar .count { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .name-input { width: 100%; padding: 0; }
 .board-title { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
 .board-title .name-input { width: auto; min-width: 0; max-width: 60%; color: var(--bronze); }
@@ -392,3 +393,44 @@ input.shoot-date { border: 0; border-bottom: 1px solid var(--bronze); background
 }
 .chat-call { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--line); }
 .chat-call button { flex: none; text-decoration: underline; }
+
+/* Meeting planner (in the discussion window) */
+.meet-pick { flex: 1; min-height: 0; overflow-y: auto; align-content: start; padding: 12px 14px 14px; border-bottom: 1px solid var(--line); display: grid; gap: 12px; }
+.meet-month { display: flex; align-items: center; justify-content: space-between; }
+.meet-month span { text-transform: uppercase; }
+.meet-month button { min-width: 34px; min-height: 30px; }
+.meet-month button:disabled { color: var(--dim); }
+.meet-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.meet-grid > .label { padding: 4px 0; }
+.meet-day { height: 32px; font: inherit; font-size: 14px; font-variant-numeric: tabular-nums; }
+.meet-day:hover:not(:disabled) { background: var(--tint); }
+.meet-day:disabled { color: var(--dim); }
+.meet-day.today { text-decoration: underline; text-underline-offset: 3px; }
+.meet-day.on { background: var(--bronze); color: #fff; }
+.meet-slots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.meet-slot { min-height: 30px; border: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.meet-slot:hover:not(:disabled) { border-color: var(--ink); }
+.meet-slot:disabled { color: var(--dim); border-color: transparent; }
+.meet-slot.on { background: var(--bronze); border-color: var(--bronze); color: #fff; }
+.meet-opts { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.meet-len { min-height: 28px; }
+.meet-len.on { color: var(--bronze); text-decoration: underline; text-underline-offset: 4px; }
+.meet-note { border: 0; border-bottom: 1px solid var(--line); background: none; font: inherit; font-size: 15px; padding: 6px 0; }
+.meet-note:focus { outline: none; border-bottom-color: var(--ink); }
+.meet-sum { margin: 0; color: var(--bronze); }
+.meet-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+.meet-actions > span:first-child { min-width: 0; }
+.meet-actions > span:last-child { display: flex; gap: 16px; flex: none; }
+.meet-go { color: var(--bronze); }
+.meet-go:disabled { color: var(--dim); }
+.chat-win.picking .chat-win-list, .chat-win.picking .chat-win-form { display: none; }
+.chat-meet { display: grid; gap: 4px; margin: 10px 0; padding: 10px 12px; border: 1px solid rgba(122, 92, 36, 0.35); background: rgba(122, 92, 36, 0.08); }
+.chat-meet.off { opacity: .55; }
+.chat-meet.off .chat-meet-when { text-decoration: line-through; }
+.chat-meet-when { font-size: 16px; line-height: 21px; }
+.chat-meet-when::first-letter { text-transform: uppercase; }
+.chat-meet-actions { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 4px; }
+.chat-meet-actions button { min-height: 28px; }
+.chat-meet-actions button:hover { text-decoration: underline; }
+.chat-win.picking { height: min(760px, calc(100vh - 90px)); }
+.meet-sum::first-letter { text-transform: uppercase; }

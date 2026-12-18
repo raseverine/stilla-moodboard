@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Comment } from './types';
+import MeetingPicker, { downloadIcs, whenLabel } from './MeetingPicker';
 
 /**
  * Floating discussion window, bottom right: the board's conversation between the studio,
  * its collaborators and the client. Works for both sides; `load` and `send` say which.
  */
-export default function ChatWindow({ title, subtitle, isMine, msgs, reload, send, call, open, onOpen, onClose, askName }: {
+export default function ChatWindow({ title, subtitle, isMine, msgs, reload, send, call, plan, cancelMeeting, open, onOpen, onClose, askName }: {
   title: string;
   subtitle: string;
   /** True for messages written from this side (shown on the right). */
@@ -15,6 +16,10 @@ export default function ChatWindow({ title, subtitle, isMine, msgs, reload, send
   send: (body: string, author: string) => Promise<void>;
   /** Returns the address of the board's video room; `announce` posts « a lancé un appel » in the discussion. */
   call?: (announce: boolean, author: string) => Promise<string>;
+  /** Plans a meeting (start, length in minutes, subject); posted in the discussion. */
+  plan?: (start: Date, minutes: number, note: string, author: string) => Promise<void>;
+  /** Studio side only: cancels a planned meeting. */
+  cancelMeeting?: (id: number) => Promise<void>;
   open: 'open' | 'min' | 'closed';
   onOpen: (state: 'open' | 'min' | 'closed') => void;
   onClose: () => void;
@@ -28,6 +33,7 @@ export default function ChatWindow({ title, subtitle, isMine, msgs, reload, send
   /** Address of the video room shown inside the window, while a call is on. */
   const [room, setRoom] = useState('');
   const [big, setBig] = useState(false);
+  const [picking, setPicking] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
@@ -68,6 +74,15 @@ export default function ChatWindow({ title, subtitle, isMine, msgs, reload, send
     }
   };
 
+  const planMeeting = async (start: Date, minutes: number, note: string) => {
+    if (!plan) return;
+    if (askName && !author.trim()) throw new Error('Indiquer votre nom plus bas, puis planifier.');
+    if (askName) localStorage.setItem('stilla-author', author.trim());
+    await plan(start, minutes, note, author.trim());
+    setPicking(false);
+    await reload();
+  };
+
   const hangUp = () => { setRoom(''); setBig(false); };
 
   // Fallback when the browser refuses camera or microphone inside the page.
@@ -78,7 +93,7 @@ export default function ChatWindow({ title, subtitle, isMine, msgs, reload, send
 
   if (open === 'closed') return null;
 
-  const cls = 'chat-win' + (open === 'min' ? ' min' : '') + (room ? ' calling' : '') + (room && big ? ' big' : '');
+  const cls = 'chat-win' + (open === 'min' ? ' min' : '') + (picking && open === 'open' ? ' picking' : '') + (room ? ' calling' : '') + (room && big ? ' big' : '');
 
   return (
     <section className={cls} aria-label="Discussion">
@@ -91,6 +106,14 @@ export default function ChatWindow({ title, subtitle, isMine, msgs, reload, send
             <span className="label dim2">{subtitle}</span>
           </span>
         </button>
+        {plan && (
+          <button className={'chat-win-btn' + (picking ? ' on' : '')} onClick={() => { setPicking(!picking); onOpen('open'); }}
+            title="Planifier une rencontre" aria-label="Planifier une rencontre">
+            <svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.25" aria-hidden="true">
+              <rect x="1.5" y="3" width="13" height="11.5" /><path d="M1.5 6.5h13M5 1.5v3M11 1.5v3" />
+            </svg>
+          </button>
+        )}
         {call && (
           <button className={'chat-win-btn' + (room ? ' on' : '')} onClick={() => (room ? hangUp() : joinCall(true))}
             title={room ? 'Raccrocher' : 'Appel vidéo'} aria-label={room ? 'Raccrocher' : 'Lancer un appel vidéo'}>
@@ -121,8 +144,9 @@ export default function ChatWindow({ title, subtitle, isMine, msgs, reload, send
           </div>
         </div>
       )}
+      {open === 'open' && picking && plan && <MeetingPicker onPlan={planMeeting} onCancel={() => setPicking(false)} />}
       {open === 'open' && <>
-        <div className="chat-win-list" ref={list}>
+        <div className={'chat-win-list' + (picking ? ' squeezed' : '')} ref={list}>
           {msgs.length === 0 && <p className="body dim2 chat-empty">Aucun message pour l’instant. Écrivez le premier.</p>}
           {msgs.map((c, i) => {
             const prev = msgs[i - 1];
@@ -131,6 +155,26 @@ export default function ChatWindow({ title, subtitle, isMine, msgs, reload, send
             const newDay = !prev || gap(prev, c) > 3600_000;
             const sameNext = next && !gap2(c, next) && next.author === c.author && isMine(next) === mine;
             const samePrev = prev && !newDay && prev.author === c.author && isMine(prev) === mine;
+            if (c.kind === 'meeting' && c.meeting_start) {
+              return (
+                <div key={c.id}>
+                  {newDay && <p className="chat-stamp label dim2">{stamp(c.created_at)}</p>}
+                  <div className={'chat-meet' + (c.meeting_cancelled ? ' off' : '')}>
+                    <span className="label accent">Rencontre{c.meeting_cancelled ? ' · annulée' : ''}</span>
+                    <span className="chat-meet-when">{whenLabel(c.meeting_start, c.meeting_minutes ?? 60)}</span>
+                    {c.body !== 'Rencontre' && <span className="body">{c.body}</span>}
+                    <span className="label dim2">Planifiée par {mine ? 'vous' : c.author}</span>
+                    {!c.meeting_cancelled && (
+                      <span className="chat-meet-actions label">
+                        <button onClick={() => downloadIcs(c, title)}>Ajouter au calendrier</button>
+                        {call && <button onClick={() => joinCall(false)}>Appel vidéo →</button>}
+                        {cancelMeeting && <button className="dim2" onClick={() => { if (confirm('Annuler cette rencontre ?')) cancelMeeting(c.id).then(reload); }}>Annuler</button>}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            }
             if (c.kind === 'call') {
               return (
                 <div key={c.id}>

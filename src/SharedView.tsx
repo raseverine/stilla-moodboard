@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { Item, PhotoItem, SectionItem, Shape, SharedBoard } from './types';
 import { contentCount, shapesOf, shootLabel } from './types';
 import Links from './Links';
-import { loadShared, sharedApprove, sharedCall, sharedComment } from './store';
+import { loadShared, sharedApprove, sharedCall, sharedComment, sharedMeeting } from './store';
+import { nextMeeting, whenLabel } from './MeetingPicker';
 import PhotoImg from './PhotoImg';
 import { StaticTodo } from './Todo';
 import ChatWindow, { useMessages, useUnread } from './ChatWindow';
@@ -21,6 +22,7 @@ export default function SharedView({ token }: { token: string }) {
     if (b) setBoard(b);
     return b?.comments ?? [];
   }));
+  const meeting = nextMeeting(msgs);
   const isMine = (c: Comment) => !c.from_owner && c.author === (localStorage.getItem('stilla-author') ?? '');
   const unread = useUnread('s:' + token, msgs, chat === 'open', isMine);
 
@@ -46,7 +48,8 @@ export default function SharedView({ token }: { token: string }) {
         <span>{contentCount(board.items)} éléments</span>
         <span className="end">{board.approved_at ? 'Approuvé · ' + fmt(board.approved_at) : canComment ? 'En attente d’approbation' : 'Lecture seule'}</span>
       </header>
-      <h1 className="title accent">{board.name}{board.shoot_date && <span className="title-date">Shooting le {shootLabel(board.shoot_date)}</span>}</h1>
+      <h1 className="title accent">{board.name}{board.shoot_date && <span className="title-date">Shooting le {shootLabel(board.shoot_date)}</span>}
+        {meeting && <span className="title-date">Rencontre : {whenLabel(meeting.meeting_start!, meeting.meeting_minutes ?? 60)}</span>}</h1>
       <StaticBoard items={board.items} onOpen={(id) => setViewing(photosOf(board.items).findIndex((p) => p.id === id))} />
       {viewing !== null && <Viewer photos={photosOf(board.items)} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />}
       {error && <p className="label" role="alert">{error}</p>}
@@ -70,7 +73,8 @@ export default function SharedView({ token }: { token: string }) {
         title={board.name} subtitle="Vous et le studio" askName
         msgs={msgs} reload={reloadChat} isMine={isMine}
         send={(body, who) => sharedComment(token, who, body)}
-        call={(announce, who) => sharedCall(token, announce, who)} />}
+        call={(announce, who) => sharedCall(token, announce, who)}
+        plan={(start, minutes, note, who) => sharedMeeting(token, start, minutes, note, who)} />}
     </div>
   );
 }

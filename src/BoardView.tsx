@@ -17,7 +17,8 @@ import { online } from './store';
 import SharePanel from './SharePanel';
 import ChatWindow, { useMessages, useUnread } from './ChatWindow';
 import { me } from './odoo';
-import { boardCall, ownerComments, ownerReply } from './store';
+import { boardCall, boardMeeting, cancelBoardMeeting, ownerComments, ownerReply } from './store';
+import { nextMeeting } from './MeetingPicker';
 import type { Comment } from './types';
 import ToolRail, { glyphs } from './ToolRail';
 import ShootMode from './ShootMode';
@@ -66,6 +67,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
   const [chat, setChat] = useState<'open' | 'min' | 'closed'>('closed');
   const chatOn = online;
   const { msgs, reload: reloadChat } = useMessages(board.id, () => (chatOn ? ownerComments(board.id) : Promise.resolve([])));
+  const meeting = nextMeeting(msgs);
   const isMine = (c: Comment) => c.from_owner && (c.author_id ? c.author_id === me?.id : board.role !== 'editor');
   const unread = useUnread(board.id, msgs, chat === 'open', isMine);
   const [shooting, setShooting] = useState(false);
@@ -525,8 +527,9 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
             size={Math.max(8, board.name.length + 1)}
             onChange={(e) => onChange({ ...board, name: e.target.value })} />
           <ShootDate value={board.shootDate ?? null} onChange={(shootDate) => onChange({ ...board, shootDate })} />
+
         </span>
-        <span className="count">{contentCount(board.items)} éléments · {busy ? 'Import…' : saved ? 'Enregistré' : 'Enregistrement…'}</span>
+        <span className="count">{meeting && <><button className="shoot-date" onClick={() => setChat('open')} title="Voir dans la discussion">Rencontre {meetLabel(meeting.meeting_start!)}</button> · </>}{!meeting && <>{contentCount(board.items)} éléments · </>}{busy ? 'Import…' : saved ? 'Enregistré' : 'Enregistrement…'}</span>
         <span className="end gap">
           <button onClick={() => changeZoom(-1)} aria-label="Dézoomer">−</button>
           <span className="zoom-pct">{Math.round(zoom * 100)}{'\u00a0'}%</span>
@@ -659,7 +662,9 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
         subtitle={participants(board)}
         msgs={msgs} reload={reloadChat} isMine={isMine}
         send={(body) => ownerReply(board.id, body)}
-        call={(announce) => boardCall(board.id, announce)} />}
+        call={(announce) => boardCall(board.id, announce)}
+        plan={(start, minutes, note) => boardMeeting(board.id, start, minutes, note)}
+        cancelMeeting={(id) => cancelBoardMeeting(board.id, id)} />}
       <div ref={stage} className="stage"
         onPointerDown={(e) => {
           const t = e.target as HTMLElement;
@@ -816,3 +821,9 @@ function ShootDate({ value, onChange }: { value: string | null; onChange: (v: st
   );
 }
 
+
+/** « le 8 janv. à 14 h 00 » */
+function meetLabel(iso: string) {
+  const d = new Date(iso);
+  return d.toLocaleDateString('fr-CA', { day: 'numeric', month: 'short' }) + ', ' + d.getHours() + ' h ' + String(d.getMinutes()).padStart(2, '0');
+}

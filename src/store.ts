@@ -189,6 +189,18 @@ export async function boardCall(boardId: string, announce: boolean): Promise<str
   return (await post<{ url: string }>(`/boards/${encodeURIComponent(boardId)}/call`, { announce })).url;
 }
 
+export async function boardMeeting(boardId: string, start: Date, minutes: number, note: string): Promise<void> {
+  await post(`/boards/${encodeURIComponent(boardId)}/meeting`, { start: start.toISOString(), minutes, note });
+}
+
+export async function cancelBoardMeeting(boardId: string, id: number): Promise<void> {
+  await post(`/boards/${encodeURIComponent(boardId)}/meeting/cancel`, { id });
+}
+
+export async function sharedMeeting(token: string, start: Date, minutes: number, note: string, author: string): Promise<void> {
+  await post(`/s/${encodeURIComponent(token)}/meeting`, { start: start.toISOString(), minutes, note, author });
+}
+
 export async function sharedCall(token: string, announce: boolean, author: string): Promise<string> {
   return (await post<{ url: string }>(`/s/${encodeURIComponent(token)}/call`, { announce, author })).url;
 }

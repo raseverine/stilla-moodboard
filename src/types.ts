@@ -43,7 +43,8 @@ export type Board = {
 
 export type Member = { email: string; name: string | null; state: 'pending' | 'active' };
 
-export type Comment = { id: number; author: string; from_owner: boolean; author_id?: number | null; kind?: 'text' | 'call'; body: string; created_at: string };
+export type Comment = { id: number; author: string; from_owner: boolean; author_id?: number | null; kind?: 'text' | 'call' | 'meeting'; body: string; created_at: string;
+  meeting_start?: string; meeting_minutes?: number; meeting_cancelled?: boolean };
 export type SharedBoard = { id: string; name: string; items: Item[]; share_mode: 'read' | 'comment'; approved_at: string | null; shoot_date?: string | null; comments: Comment[] };
 
 /** 12 janvier 2027, from 'YYYY-MM-DD'. */

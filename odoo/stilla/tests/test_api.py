@@ -222,3 +222,35 @@ class TestStillaApi(HttpCase):
                                                                 'shoot_date': 'demain'})[0], 400)
         r = self.call('/stilla/api/boards/save', {'id': 'board-date', 'name': 'Mode', 'items': [], 'shoot_date': None})[1]
         self.assertIsNone(r['board']['shoot_date'])
+
+    def test_11_meeting(self):
+        import datetime
+        self.signup('meet@example.com')
+        self.call('/stilla/api/boards/save', {'id': 'board-meet', 'name': 'Rencontre', 'items': [],
+                                               'share_token': 'tok_meet123456', 'share_mode': 'comment'})
+        start = (datetime.datetime.utcnow() + datetime.timedelta(days=3)).replace(microsecond=0)
+        iso = start.isoformat() + 'Z'
+        # In the past or too long: refused.
+        past = (datetime.datetime.utcnow() - datetime.timedelta(days=1)).isoformat() + 'Z'
+        self.assertEqual(self.call('/stilla/api/boards/board-meet/meeting', {'start': past, 'minutes': 60})[0], 400)
+        self.assertEqual(self.call('/stilla/api/boards/board-meet/meeting', {'start': iso, 'minutes': 9999})[0], 400)
+        st, r = self.call('/stilla/api/boards/board-meet/meeting', {'start': iso, 'minutes': 90, 'note': 'Essayage'})
+        self.assertEqual(st, 200, r)
+        m = r['comments'][-1]
+        self.assertEqual((m['kind'], m['body'], m['meeting_minutes'], m['meeting_cancelled']), ('meeting', 'Essayage', 90, False))
+        self.assertTrue(m['meeting_start'].startswith(start.isoformat()[:16]))
+        rec = self.env['stilla.comment'].browse(m['id'])
+        if 'calendar.event' in self.env:
+            event = self.env['calendar.event'].browse(rec.calendar_event_ref)
+            self.assertTrue(event.exists())
+            self.assertIn(self.env['res.users'].search([('login', '=', 'meet@example.com')]).partner_id, event.partner_ids)
+        # The client plans one too, through the link.
+        self.call('/stilla/api/logout', {})
+        self.assertEqual(self.call('/stilla/api/s/tok_meet123456/meeting', {'start': iso, 'minutes': 30, 'author': 'Cliente'})[0], 200)
+        self.assertEqual(self.call('/stilla/api/s/tok_meet123456')[1]['board']['comments'][-1]['kind'], 'meeting')
+        # The studio cancels the first one: gone from the agenda.
+        self.call('/stilla/api/login', {'email': 'meet@example.com', 'password': 'motdepasse1'})
+        r = self.call('/stilla/api/boards/board-meet/meeting/cancel', {'id': m['id']})[1]
+        self.assertTrue([c for c in r['comments'] if c['id'] == m['id']][0]['meeting_cancelled'])
+        if 'calendar.event' in self.env:
+            self.assertFalse(self.env['calendar.event'].browse(rec.calendar_event_ref).exists())

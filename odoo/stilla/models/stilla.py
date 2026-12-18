@@ -1,3 +1,4 @@
+import datetime
 import secrets
 
 from odoo import api, fields, models
@@ -136,14 +137,53 @@ class StillaComment(models.Model):
     from_owner = fields.Boolean('Du studio')
     author_id = fields.Many2one('res.users', 'Compte', ondelete='set null')
     # 'call': "X started a video call", shown with a button to join.
-    kind = fields.Selection([('text', 'Message'), ('call', 'Appel vidéo')], default='text', required=True)
+    # 'meeting': a meeting planned from the board (start, length), shown as a card.
+    kind = fields.Selection([('text', 'Message'), ('call', 'Appel vidéo'), ('meeting', 'Rencontre')],
+                            default='text', required=True)
     body = fields.Text('Message', required=True)
+    meeting_start = fields.Datetime('Rencontre le')
+    meeting_minutes = fields.Integer('Durée (minutes)')
+    meeting_cancelled = fields.Boolean('Rencontre annulée')
+    # The matching event in Odoo's agenda, when the Calendar app is installed (no hard dependency).
+    calendar_event_ref = fields.Integer('Événement Agenda')
+
+    def _plan_in_agenda(self):
+        """Puts the meeting in Odoo's agenda for the studio side (owner and collaborators),
+        who then get Odoo's usual invitation by email. Skipped if Calendar isn't installed."""
+        self.ensure_one()
+        if 'calendar.event' not in self.env:
+            return
+        board = self.board_id.sudo()
+        partners = (board.owner_id | board.member_ids.user_id).partner_id
+        start = self.meeting_start
+        lines = [f'Board Stilla : {board.name or "Sans titre"}', f'Planifiée par {self.author}' + ('' if self.from_owner else ' (client)')]
+        if self.body and self.body != 'Rencontre':
+            lines.insert(0, self.body)
+        if board.call_channel_id:
+            lines.append('Appel vidéo : ' + board._call_url())
+        event = self.env['calendar.event'].sudo().create({
+            'name': f'Stilla · {board.name or "Mood board"}' + (f' · {self.body}' if self.body and self.body != 'Rencontre' else ''),
+            'start': start,
+            'stop': start + datetime.timedelta(minutes=self.meeting_minutes or 60),
+            'user_id': board.owner_id.id,
+            'partner_ids': [(6, 0, partners.ids)],
+            'description': '<br/>'.join(lines),
+        })
+        self.sudo().calendar_event_ref = event.id
+
+    def _cancel_meeting(self):
+        self.ensure_one()
+        self.sudo().meeting_cancelled = True
+        if self.calendar_event_ref and 'calendar.event' in self.env:
+            self.env['calendar.event'].sudo().browse(self.calendar_event_ref).exists().unlink()
 
     def _to_api(self):
         self.ensure_one()
         return {
             'id': self.id, 'author': self.author, 'from_owner': self.from_owner, 'author_id': self.author_id.id or None, 'kind': self.kind,
             'body': self.body, 'created_at': _iso(self.create_date),
+            **({'meeting_start': _iso(self.meeting_start), 'meeting_minutes': self.meeting_minutes,
+                'meeting_cancelled': self.meeting_cancelled} if self.kind == 'meeting' else {}),
         }
 
 

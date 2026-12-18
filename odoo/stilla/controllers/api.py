@@ -94,6 +94,23 @@ def _me():
     return {'id': user.id, 'name': user.name, 'email': user.email or user.login}
 
 
+def _meeting_vals(data):
+    """Start (UTC) and length of a planned meeting, checked."""
+    start = _parse_dt(data.get('start'))
+    now = fields.Datetime.now()
+    if not start or start < now - datetime.timedelta(minutes=5) or start > now + datetime.timedelta(days=400):
+        raise ApiError('Choisir une date et une heure à venir.')
+    try:
+        minutes = int(data.get('minutes') or 60)
+    except (TypeError, ValueError):
+        raise ApiError('Durée invalide.')
+    if not 15 <= minutes <= 480:
+        raise ApiError('Durée invalide.')
+    note = (data.get('note') or '').strip()[:200]
+    return {'kind': 'meeting', 'meeting_start': start.replace(second=0, microsecond=0), 'meeting_minutes': minutes,
+            'body': note or 'Rencontre'}
+
+
 def _parse_date(value):
     """A day as 'YYYY-MM-DD', or nothing."""
     if not value:
@@ -401,6 +418,27 @@ class StillaApi(http.Controller):
             })
         return {'url': url}
 
+    @http.route('/stilla/api/boards/<string:key>/meeting', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(login=True, write=True)
+    def board_meeting(self, key):
+        board = self._board(key)
+        meeting = request.env['stilla.comment'].sudo().create({
+            'board_id': board.id, 'author': request.env.user.name or 'Studio', 'from_owner': True,
+            'author_id': request.env.uid, **_meeting_vals(_body()),
+        })
+        meeting._plan_in_agenda()
+        return {'comments': [c._to_api() for c in board.comment_ids.sorted('id')]}
+
+    @http.route('/stilla/api/boards/<string:key>/meeting/cancel', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(login=True, write=True)
+    def board_meeting_cancel(self, key):
+        board = self._board(key)
+        meeting = board.comment_ids.filtered(lambda c: c.id == _body().get('id') and c.kind == 'meeting')
+        if not meeting:
+            raise ApiError('Rencontre introuvable.', 404)
+        meeting._cancel_meeting()
+        return {'comments': [c._to_api() for c in board.comment_ids.sorted('id')]}
+
     # ----------------------------------------------------------------- photos
 
     @http.route('/stilla/api/photos', type='http', auth='public', methods=['POST'], csrf=False)
@@ -499,6 +537,17 @@ class StillaApi(http.Controller):
                 'kind': 'call', 'body': 'a lancé un appel vidéo',
             })
         return {'url': url}
+
+    @http.route('/stilla/api/s/<string:token>/meeting', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(write=True)
+    def shared_meeting(self, token):
+        board = self._shared(token, need_comment=True)
+        data = _body()
+        meeting = request.env['stilla.comment'].sudo().create({
+            'board_id': board.id, 'author': (data.get('author') or '').strip()[:80] or 'Client', **_meeting_vals(data),
+        })
+        meeting._plan_in_agenda()
+        return {'ok': True}
 
     @http.route('/stilla/api/s/<string:token>/approve', type='http', auth='public', methods=['POST'], csrf=False)
     @endpoint(write=True)
