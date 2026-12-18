@@ -1,0 +1,20 @@
+STILLA POUR SAFARI · INSTALLATION
+=================================
+
+Avec Stilla, faites un clic droit sur une image, sur n'importe quel site, puis
+« Ajouter à Stilla » : l'image arrive directement sur un de vos mood boards.
+
+Il faut macOS 12 (Monterey) ou plus récent.
+
+1. Double-cliquez sur Stilla-Safari.zip, puis glissez Stilla.app dans le dossier Applications.
+2. Ouvrez Stilla.app une fois. L'app est signée et vérifiée par Apple : macOS l'ouvre
+   sans avertissement de sécurité. Une petite fenêtre s'ouvre, vous pouvez la fermer.
+3. Dans Safari, allez dans Safari › Réglages… › Extensions, puis cochez « Stilla ».
+4. Toujours dans Extensions › Stilla, cliquez sur « Modifier les sites web… » et mettez
+   « Autres sites web » sur « Autoriser ». Sinon, Safari vous demandera la permission sur
+   chaque site.
+5. Ouvrez https://inspiration.biinome.app dans Safari et connectez-vous. Vos boards
+   apparaissent alors dans le menu du clic droit.
+
+Mise à jour : remplacez Stilla.app dans Applications par la nouvelle version, puis ouvrez-la une fois.
+Désinstaller : mettez Stilla.app à la corbeille.
