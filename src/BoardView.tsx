@@ -162,6 +162,8 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
   };
 
   const addSection = (drop?: { x: number; y: number }) => {
+    // With something selected, the section frames the selection.
+    if (!drop && selShapes().length) { sectionFromSelection(); return; }
     const c = drop ?? viewCenter();
     const it: Item = { id: nanoid(10), type: 'section', title: 'Section', x: Math.round(c.x - 300), y: Math.round(c.y - 200), w: 600, h: 400, z: topZ() };
     setItems((items) => [...items, it]);
