@@ -168,6 +168,23 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
     setSelected(it.id);
   };
 
+  /** A section framing the selected items, title ready to type. */
+  const sectionFromSelection = () => {
+    const shapes = selShapes();
+    if (!shapes.length) return;
+    const pad = 32;
+    const u = unionBox(shapes);
+    const it: Item = { id: nanoid(10), type: 'section', title: 'Section',
+      x: Math.round(u.x - pad), y: Math.round(u.y - pad), w: Math.round(u.w + 2 * pad), h: Math.round(u.h + 2 * pad),
+      z: Math.max(0, Math.min(...shapes.map((o) => o.z)) - 1) };
+    setItems((items) => [...items, it]);
+    setSelected(it.id);
+    setTimeout(() => {
+      const input = document.querySelector(`[data-id="${it.id}"] .section-title`) as HTMLInputElement | null;
+      input?.focus(); input?.select();
+    }, 50);
+  };
+
   const addPalette = (colors = ['#1C1C1E', '#5D6066', '#8E9094', '#C6C8CC', '#F2F3F5'], label = 'Palette', near?: Shape, drop?: { x: number; y: number }) => {
     const w = Math.max(240, colors.length * 64);
     const c = near ? { x: near.x, y: near.y + near.h + 20 } : drop ?? viewCenter();
@@ -578,6 +595,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
           <button onClick={extract} disabled={busy}>Extraire les couleurs</button>
           <button aria-pressed={annotating === selectedItem.id} onClick={() => setAnnotating(annotating === selectedItem.id ? null : selectedItem.id)}
             title="Note pour le studio, affichée en mode Plateau, jamais montrée au client">Note interne</button>
+          <button onClick={sectionFromSelection}>Créer une section</button>
           <span className="selbar-end"><button onClick={() => removeItem(selectedItem.id)}>Retirer</button></span>
         </div>
       ) : sel.length > 1 ? (
@@ -593,6 +611,8 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
           <span className="dim2">Répartir</span>
           <button onClick={() => doDistribute('x')} disabled={sel.length < 3} title={sel.length < 3 ? 'Sélectionner au moins 3 éléments' : ''}>Horizontalement</button>
           <button onClick={() => doDistribute('y')} disabled={sel.length < 3} title={sel.length < 3 ? 'Sélectionner au moins 3 éléments' : ''}>Verticalement</button>
+          <span className="dim2">Grouper</span>
+          <button onClick={sectionFromSelection}>Créer une section</button>
           <span className="selbar-end"><button onClick={() => removeItems(sel)}>Retirer</button></span>
         </div>
       ) : (

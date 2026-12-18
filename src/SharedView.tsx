@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Item, PhotoItem, Shape, SharedBoard } from './types';
+import type { Item, PhotoItem, SectionItem, Shape, SharedBoard } from './types';
 import { contentCount, shapesOf, shootLabel } from './types';
 import Links from './Links';
 import { loadShared, sharedApprove, sharedCall, sharedComment } from './store';
@@ -129,6 +129,25 @@ function frame(ratio: number): React.CSSProperties {
 /** Photos in reading order: top to bottom, then left to right. */
 export function photosOf(items: Item[]): PhotoItem[] {
   return items.filter((i): i is PhotoItem => i.type === 'photo').sort((a, b) => Math.round(a.y / 80) - Math.round(b.y / 80) || a.x - b.x);
+}
+
+export type PhotoGroup = { section: SectionItem | null; photos: PhotoItem[] };
+
+/**
+ * The photos grouped by the section they sit in (its smallest one when sections nest),
+ * sections in reading order, photos outside any section last.
+ */
+export function photoGroups(items: Item[]): PhotoGroup[] {
+  const sections = items.filter((i): i is SectionItem => i.type === 'section')
+    .sort((a, b) => Math.round(a.y / 80) - Math.round(b.y / 80) || a.x - b.x);
+  const groups = new Map<SectionItem | null, PhotoItem[]>([...sections.map((s) => [s, []] as [SectionItem, PhotoItem[]]), [null, []]]);
+  for (const p of photosOf(items)) {
+    const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+    const home = sections.filter((s) => cx >= s.x && cx <= s.x + s.w && cy >= s.y && cy <= s.y + s.h)
+      .sort((a, b) => a.w * a.h - b.w * b.h)[0] ?? null;
+    groups.get(home)!.push(p);
+  }
+  return [...groups].filter(([, photos]) => photos.length).map(([section, photos]) => ({ section, photos }));
 }
 
 /** Full-screen photo, one at a time; swipe or use the buttons to go through them. */

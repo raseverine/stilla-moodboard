@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Board, TodoItem } from './types';
 import { contentCount } from './types';
 import PhotoImg from './PhotoImg';
-import { StaticBoard, photosOf } from './SharedView';
+import { StaticBoard, photoGroups } from './SharedView';
 import { TodoCard } from './Todo';
 
 type View = 'photos' | 'board';
@@ -14,7 +14,11 @@ type View = 'photos' | 'board';
 export default function ShootMode({ board, onChange, onClose }: {
   board: Board; onChange: (b: Board) => void; onClose: () => void;
 }) {
-  const photos = photosOf(board.items);
+  const groups = photoGroups(board.items);
+  const photos = groups.flatMap((g) => g.photos);
+  const sectioned = groups.some((g) => g.section);
+  // Where each section starts in the list of photos.
+  const starts = groups.reduce<number[]>((acc, _g, i) => [...acc, i ? acc[i - 1] + groups[i - 1].photos.length : 0], []);
   const todos = board.items.filter((i): i is TodoItem => i.type === 'todo');
   const [view, setView] = useState<View>(photos.length ? 'photos' : 'board');
   const [index, setIndex] = useState(0);
@@ -25,6 +29,12 @@ export default function ShootMode({ board, onChange, onClose }: {
   const swipe = useRef<number | null>(null);
 
   const go = (d: number) => photos.length && setIndex((i) => (i + d + photos.length) % photos.length);
+  const groupAt = (i: number) => starts.reduce((g, s, k) => (i >= s ? k : g), 0);
+  /** Jumps to the first photo of the next (or previous) section. */
+  const goSection = (d: number) => {
+    if (groups.length < 2) return;
+    setIndex((i) => starts[(groupAt(i) + d + groups.length) % groups.length]);
+  };
 
   // The button that opens the mode asks for full screen; here: keep the screen on.
   useEffect(() => {
@@ -58,6 +68,8 @@ export default function ShootMode({ board, onChange, onClose }: {
       if (e.key === 'Escape') onClose();
       if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); go(1); }
       if (e.key === 'ArrowLeft') go(-1);
+      if (e.key === 'ArrowDown') { e.preventDefault(); goSection(1); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); goSection(-1); }
       if (e.key === 'l' || e.key === 'L') setList((v) => !v);
     };
     addEventListener('keydown', on);
@@ -70,6 +82,8 @@ export default function ShootMode({ board, onChange, onClose }: {
   const done = todos.reduce((n, t) => n + t.tasks.filter((x) => x.done).length, 0);
   const total = todos.reduce((n, t) => n + t.tasks.length, 0);
   const photo = photos[index];
+  const group = groups[groupAt(index)];
+  const sectionTitle = sectioned ? (group?.section ? group.section.title.trim() || 'Section' : 'Hors section') : '';
 
   // Largest box with the photo's shape that fits the stage.
   const [size, setSize] = useState({ w: innerWidth, h: innerHeight });
@@ -78,7 +92,7 @@ export default function ShootMode({ board, onChange, onClose }: {
     addEventListener('resize', on);
     return () => removeEventListener('resize', on);
   }, []);
-  const strip = photos.length > 1 ? 76 : 0;
+  const strip = photos.length > 1 ? (sectioned ? 96 : 76) : 0;
   const note = photo?.annotation?.trim() ?? '';
   const stageW = size.w - (list ? Math.min(360, size.w * 0.9) : 0);
   const narrow = stageW < 700;
@@ -96,6 +110,12 @@ export default function ShootMode({ board, onChange, onClose }: {
         <span className="shoot-tabs">
           <button aria-pressed={view === 'photos'} disabled={!photos.length} onClick={() => setView('photos')}>Photos{photos.length ? ` · ${String(index + 1).padStart(2, '0')}/${String(photos.length).padStart(2, '0')}` : ''}</button>
           <button aria-pressed={view === 'board'} onClick={() => setView('board')}>Toile</button>
+          {view === 'photos' && sectionTitle && groups.length > 1 && (
+            <button className="shoot-section" onClick={() => goSection(1)} title="Section suivante (flèche bas)">
+              <span className="accent">{sectionTitle}</span> · {String(groupAt(index) + 1).padStart(2, '0')}/{String(groups.length).padStart(2, '0')}
+            </button>
+          )}
+          {view === 'photos' && sectionTitle && groups.length === 1 && <span className="shoot-section accent">{sectionTitle}</span>}
           {todos.length > 0 && <button aria-pressed={list} onClick={() => setList(!list)}>À faire · {done}/{total}</button>}
         </span>
         <span className="shoot-end">
@@ -133,12 +153,26 @@ export default function ShootMode({ board, onChange, onClose }: {
                 )}
               </div>
               {photos.length > 1 && (
-                <nav className="shoot-strip" aria-label="Photos">
-                  {photos.map((p, i) => (
-                    <button key={p.id} className={'shoot-thumb' + (i === index ? ' on' : '')} style={{ width: 56 * Math.min(2, p.w / p.h) }}
-                      aria-label={'Photo ' + (i + 1)} onClick={() => setIndex(i)}>
-                      <PhotoImg id={p.blobId} crop={p.crop} />
-                    </button>
+                <nav className={"shoot-strip" + (sectioned ? " sectioned" : "")} aria-label="Photos">
+                  {groups.map((g, k) => (
+                    <div key={g.section?.id ?? 'hors'} className="shoot-group">
+                      {sectioned && (
+                        <button className={'shoot-group-title label' + (k === groupAt(index) ? ' on' : '')} onClick={() => setIndex(starts[k])}>
+                          {g.section ? g.section.title.trim() || 'Section' : 'Hors section'}
+                        </button>
+                      )}
+                      <div className="shoot-group-thumbs">
+                      {g.photos.map((p, j) => {
+                        const i = starts[k] + j;
+                        return (
+                          <button key={p.id} className={'shoot-thumb' + (i === index ? ' on' : '')} style={{ width: 56 * Math.min(2, p.w / p.h) }}
+                            aria-label={'Photo ' + (i + 1)} onClick={() => setIndex(i)}>
+                            <PhotoImg id={p.blobId} crop={p.crop} />
+                          </button>
+                        );
+                      })}
+                      </div>
+                    </div>
                   ))}
                 </nav>
               )}

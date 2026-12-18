@@ -281,6 +281,14 @@ input.shoot-date { border: 0; border-bottom: 1px solid var(--bronze); background
 .shoot-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 12px; touch-action: pan-y; user-select: none; cursor: pointer; }
 .shoot-photo { position: relative; display: block; flex: none; }
 .shoot-strip { flex: none; height: 76px; display: flex; gap: 8px; align-items: center; padding: 0 24px; overflow-x: auto; border-top: 1px solid var(--line); scrollbar-width: none; }
+.shoot-strip.sectioned { height: 96px; gap: 20px; }
+.shoot-group { flex: none; display: flex; flex-direction: column; gap: 6px; }
+.shoot-group-thumbs { display: flex; gap: 8px; align-items: center; }
+.shoot-group-title { align-self: flex-start; min-height: 0 !important; padding: 0; color: var(--dim2); white-space: nowrap; }
+.shoot-group-title.on { color: var(--bronze); }
+.shoot-group + .shoot-group { padding-left: 20px; border-left: 1px solid var(--line); }
+.shoot-section { white-space: nowrap; }
+.shoot.dark { --bronze: #c9a46a; }
 .shoot-thumb { position: relative; flex: none; height: 56px; padding: 0; opacity: .45; }
 .shoot-thumb.on { opacity: 1; outline: 1px solid var(--ink); outline-offset: 2px; }
 .shoot-board { flex: 1; overflow: auto; padding: 24px; }
