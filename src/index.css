@@ -450,3 +450,12 @@ input.shoot-date { border: 0; border-bottom: 1px solid var(--bronze); background
   .inbox-row { grid-template-columns: 1fr; gap: 10px; }
   .inbox-notice { bottom: 12px; }
 }
+
+/* « Extension » page */
+.ext-intro { max-width: 640px; margin-bottom: 30px; }
+.ext-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; }
+.ext-col { border-top: 1px solid var(--line); padding-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.ext-col h2 { margin: 0; font-weight: 400; }
+.ext-dl { display: flex; align-items: center; border-bottom: 1px solid var(--ink); }
+.ext-steps { margin: 10px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+@media (max-width: 760px) { .ext-cols { grid-template-columns: 1fr; } }

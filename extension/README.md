@@ -6,6 +6,17 @@ d'échec). **Nouveau board (nom de la page)** crée un board nommé comme la pag
 La liste est celle du compte connecté à Stilla (backend Odoo), relue au démarrage, à chaque ouverture
 de l'app et après chaque ajout. Déconnecté, le menu propose « Se connecter à Stilla… ».
 
+## Page de téléchargement dans l'app
+
+La page **#/extension** de l'app (lien « Extension » en haut de la liste des boards, publique, donc
+partageable : https://inspiration.biinome.app/#/extension) propose les deux versions avec leurs
+étapes d'installation. Les fichiers sont dans `public/extension/` et doivent être refaits à chaque
+modification de l'extension :
+
+- Chrome : `scripts/zip-chrome.sh` → `public/extension/Stilla-Chrome.zip`
+- Safari : `safari/distribuer.sh stilla-notary` sur le Mac (signature Developer ID + notarisation
+  Apple) → `public/extension/Stilla-Safari.zip`
+
 ## Installer (sans passer par le Chrome Web Store)
 
 1. Ouvrir `chrome://extensions` et activer le **Mode développeur** (en haut à droite).

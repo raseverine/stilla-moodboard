@@ -7,6 +7,7 @@ import BoardView from './BoardView';
 import SharedView from './SharedView';
 import Login, { SetPassword } from './Login';
 import ClipView from './ClipView';
+import ExtensionPage from './ExtensionPage';
 import { InboxNotice, InboxPanel, useInbox } from './Notifications';
 import type { Item } from './types';
 
@@ -25,6 +26,8 @@ export default function App() {
   const shared = hash.match(/^#\/s\/([\w-]+)/);
   // A client opening a share link never needs an account.
   if (shared) return <SharedView token={shared[1]} />;
+  // Download page for the browser extension: public, so the link can be sent to anyone.
+  if (hash === '#/extension') return <ExtensionPage />;
   return online ? <AuthGate /> : <Studio />;
 }
 

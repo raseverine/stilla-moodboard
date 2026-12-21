@@ -48,4 +48,7 @@ rm "$OUT/notarisation.zip"
 ditto "$APP" "$OUT/Stilla.app"
 cp "$ROOT/safari/INSTALLER.txt" "$OUT/Comment installer.txt"
 (cd "$OUT" && zip -qry Stilla-Safari.zip Stilla.app "Comment installer.txt")
-echo "✓ $OUT/Stilla-Safari.zip"
+mkdir -p "$ROOT/public/extension"
+cp "$OUT/Stilla-Safari.zip" "$ROOT/public/extension/Stilla-Safari.zip"
+rm -rf "$OUT/Stilla.app" "$BUILD"   # une seule Stilla.app sur le Mac, sinon Safari affiche le menu en double
+echo "✓ $OUT/Stilla-Safari.zip (copié dans public/extension/ pour la page #/extension de l'app)"
