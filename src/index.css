@@ -64,6 +64,13 @@ input, textarea { font: inherit; color: inherit; background: transparent; border
 
 /* Sign-in, errors */
 .login { display: flex; flex-direction: column; gap: 6px; max-width: 480px; }
+.login .google { text-align: left; border: 1px solid var(--ink); padding: 14px 16px; }
+.login-or { margin: 28px 0 6px; }
+.login-pw { margin-top: 18px; }
+.login-err { margin-top: 10px; }
+.login-links { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 36px; color: var(--dim2); }
+.login-links button:hover, .login-alt:hover { color: var(--ink); }
+.login-alt { align-self: flex-start; margin-top: 24px; color: var(--dim2); }
 .field { height: 54px; border-bottom: 1px solid var(--ink); padding: 0; width: 100%; }
 .cta { text-align: left; min-height: 58px; }
 .error { position: fixed; bottom: 0; left: 0; right: 0; z-index: 9999; background: var(--ink); color: var(--bg); padding: 14px 40px; margin: 0; }
