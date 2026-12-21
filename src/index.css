@@ -25,6 +25,10 @@ input, textarea { font: inherit; color: inherit; background: transparent; border
 .page { max-width: 1440px; margin: 0 auto; padding: 24px 40px 40px; }
 .bar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .hint { margin-top: 40px; max-width: 520px; }
+/* In a frame (a Jalon card): no outer margins, the host shows the title. */
+.page.embedded { padding: 10px 16px 24px; }
+.page.embedded .static-board { margin-bottom: 24px; }
+.page.embedded .title { font-size: 18px; line-height: 22px; margin: 10px 0 6px; }
 
 .thumbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 40px 20px; border-top: 1px solid var(--line); padding-top: 22px; }
 .thumb { display: flex; flex-direction: column; gap: 10px; }
