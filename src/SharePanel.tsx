@@ -1,15 +1,45 @@
 import { useEffect, useState } from 'react';
-import type { Board, Comment } from './types';
-import { newShareToken, ownerComments, ownerReply, shareUrl } from './store';
+import type { Board, Member } from './types';
+import { inviteMember, newShareToken, removeMember, shareUrl } from './store';
 
-/** The photographer's side of sharing: the link, its mode, and the client's comments. */
-export default function SharePanel({ board, onChange, onClose }: { board: Board; onChange: (b: Board) => void; onClose: () => void }) {
-  const [comments, setComments] = useState<Comment[]>([]);
-  const [reply, setReply] = useState('');
+/**
+ * Sharing a board: collaborators who edit it with you, the client link, and one discussion
+ * that you, your collaborators and the client all see.
+ */
+export default function SharePanel({ board, onChange, onClose, onChat }: { board: Board; onChange: (b: Board) => void; onClose: () => void; onChat: () => void }) {
   const [copied, setCopied] = useState(false);
   const [to, setTo] = useState('');
-  const reload = () => ownerComments(board.id).then(setComments);
-  useEffect(() => { reload(); }, [board.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [invite, setInvite] = useState('');
+  const [members, setMembers] = useState<Member[]>(board.members ?? []);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const owner = board.role !== 'editor';
+  useEffect(() => { setMembers(board.members ?? []); }, [board.members]);
+
+  const doInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true); setErr('');
+    try {
+      // A board created a moment ago may still be on its way to the server: wait for it once.
+      const list = await inviteMember(board.id, invite.trim()).catch(async (error) => {
+        if ((error as { status?: number }).status !== 404) throw error;
+        await new Promise((r) => setTimeout(r, 1200));
+        return inviteMember(board.id, invite.trim());
+      });
+      setMembers(list);
+      onChange({ ...board, members: list });
+      setInvite('');
+    } catch (error) { setErr((error as Error).message); }
+    setBusy(false);
+  };
+  const doRemove = async (email: string) => {
+    if (!confirm(`Retirer ${email} de ce board ?`)) return;
+    try {
+      const list = await removeMember(board.id, email);
+      setMembers(list);
+      onChange({ ...board, members: list });
+    } catch (error) { setErr((error as Error).message); }
+  };
 
   const token = board.shareToken;
   const url = token ? shareUrl(token) : '';
@@ -33,14 +63,6 @@ export default function SharePanel({ board, onChange, onClose }: { board: Board;
       + 'Au plaisir,';
     location.href = `mailto:${to.split(/[\s,;]+/).filter(Boolean).join(',')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   };
-  const send = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!reply.trim()) return;
-    await ownerReply(board.id, reply.trim());
-    setReply('');
-    reload();
-  };
-
   const mailForm = (
           <form onSubmit={mailTo} className="comment-form share-mail">
             <div className="grow">
@@ -52,51 +74,80 @@ export default function SharePanel({ board, onChange, onClose }: { board: Board;
           </form>
   );
 
+  const collaborate = (
+    <section className="share-section">
+      <p className="label share-head">Collaborer</p>
+      {owner ? (
+        <>
+          <p className="body">Inviter quelqu’un à modifier ce board avec vous. Il reçoit un courriel et le retrouve dans sa liste.</p>
+          <form onSubmit={doInvite} className="comment-form share-mail">
+            <div className="grow">
+              <label htmlFor="invite" className="label">Courriel</label>
+              <input id="invite" type="email" autoComplete="email" placeholder="assistant@exemple.com"
+                className="field choice share-to" value={invite} onChange={(e) => setInvite(e.target.value)} />
+            </div>
+            <button type="submit" className="choice" disabled={busy || !/\S+@\S+\.\S+/.test(invite)}>Inviter →</button>
+          </form>
+        </>
+      ) : (
+        <p className="body">Board de {board.ownerName ?? 'quelqu’un d’autre'}, partagé avec vous pour le modifier.</p>
+      )}
+      {members.map((m) => (
+        <div key={m.email} className="member">
+          <span className="body">{m.name ?? m.email}</span>
+          <span className="label dim2">{m.state === 'active' ? (m.name ? m.email : 'Actif') : 'Invitation envoyée'}</span>
+          {owner && <button className="label" onClick={() => doRemove(m.email)}>Retirer</button>}
+        </div>
+      ))}
+    </section>
+  );
+
+  const discussion = (
+    <section className="share-section">
+      <p className="label share-head">
+        Discussion{token && <> · {board.approvedAt ? 'Approuvé par le client' : 'Pas encore approuvé'}</>}
+      </p>
+      <p className="body">Un fil commun avec vos collaborateurs{token && mode === 'comment' ? ' et le client' : ''}.</p>
+      <button className="action" onClick={onChat}>Ouvrir la discussion →</button>
+    </section>
+  );
+
+  const clientLink = !token ? (
+    <section className="share-section">
+      <p className="label share-head">Lien client</p>
+      <p className="body">Créer un lien pour le client. Il ouvre le board sans créer de compte.</p>
+      <button className="action" onClick={() => onChange({ ...board, shareToken: newShareToken() })}>Créer le lien →</button>
+      {mailForm}
+    </section>
+  ) : (
+    <section className="share-section">
+      <p className="label share-head">Lien client</p>
+      <p className="body">Le client voit le board{mode === 'comment' ? ', écrit dans la discussion et approuve.' : ', sans pouvoir écrire.'}</p>
+      <label htmlFor="share-link" className="label">Lien</label>
+      <input id="share-link" className="field choice" readOnly value={url} onFocus={(e) => e.target.select()} />
+      <div className="choices" style={{ marginTop: 14 }}>
+        <button aria-pressed={mode === 'read'} onClick={() => onChange({ ...board, shareMode: 'read' })} className="choice">Lecture</button>
+        <button aria-pressed={mode === 'comment'} onClick={() => onChange({ ...board, shareMode: 'comment' })} className="choice">Commenter</button>
+      </div>
+      {mailForm}
+      <div style={{ borderTop: '1px solid var(--line)', marginTop: 6 }}>
+        <button className="action" onClick={copy}>{copied ? 'Lien copié' : 'Copier le lien'}</button>
+        <a className="action" href={url} target="_blank" rel="noreferrer">Voir comme le client →</a>
+        <button className="action" onClick={() => onChange({ ...board, shareToken: null })}>Arrêter le partage</button>
+      </div>
+    </section>
+  );
+
   return (
     <aside className="share-panel" aria-label="Partager le board">
       <div className="row" style={{ alignItems: 'baseline' }}>
         <h2>Partager</h2>
         <button className="label" onClick={onClose}>Fermer</button>
       </div>
-      {!token ? (
-        <>
-          <p className="body">Créer un lien pour le client. Il ouvre le board sans créer de compte.</p>
-          <button className="action" onClick={() => onChange({ ...board, shareToken: newShareToken() })}>Créer le lien →</button>
-          {mailForm}
-        </>
-      ) : (
-        <>
-          <p className="body">Le client voit le board{mode === 'comment' ? ', peut commenter et approuver.' : ', sans pouvoir commenter.'}</p>
-          <label htmlFor="share-link" className="label">Lien</label>
-          <input id="share-link" className="field choice" readOnly value={url} onFocus={(e) => e.target.select()} />
-          <div className="choices" style={{ marginTop: 14 }}>
-            <button aria-pressed={mode === 'read'} onClick={() => onChange({ ...board, shareMode: 'read' })} className="choice">Lecture</button>
-            <button aria-pressed={mode === 'comment'} onClick={() => onChange({ ...board, shareMode: 'comment' })} className="choice">Commenter</button>
-          </div>
-          {mailForm}
-          <div style={{ borderTop: '1px solid var(--line)', marginTop: 6 }}>
-            <button className="action" onClick={copy}>{copied ? 'Lien copié' : 'Copier le lien'}</button>
-            <a className="action" href={url} target="_blank" rel="noreferrer">Voir comme le client →</a>
-            <button className="action" onClick={() => onChange({ ...board, shareToken: null })}>Arrêter le partage</button>
-          </div>
-          <p className="label" style={{ marginTop: 22 }}>
-            {board.approvedAt ? 'Approuvé par le client' : 'Pas encore approuvé'} · Commentaires {String(comments.length).padStart(2, '0')}
-          </p>
-          {comments.map((c) => (
-            <div key={c.id} className="comment" style={{ gridTemplateColumns: '1fr', gap: 6 }}>
-              <span className="label">{c.author}{c.from_owner ? ' · Studio' : ''}</span>
-              <span className="body">{c.body}</span>
-            </div>
-          ))}
-          <form onSubmit={send} className="comment-form">
-            <div className="grow">
-              <label htmlFor="reply" className="label">Répondre</label>
-              <input id="reply" className="field choice" value={reply} onChange={(e) => setReply(e.target.value)} />
-            </div>
-            <button type="submit" className="choice" disabled={!reply.trim()}>Envoyer</button>
-          </form>
-        </>
-      )}
+      {err && <p className="label login-err" role="alert">{err}</p>}
+      {collaborate}
+      {owner && clientLink}
+      {discussion}
     </aside>
   );
 }

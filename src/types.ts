@@ -31,7 +31,24 @@ export type Board = {
   shareToken?: string | null;
   shareMode?: 'read' | 'comment';
   approvedAt?: string | null;
+  /** Day of the shoot, 'YYYY-MM-DD'. */
+  shootDate?: string | null;
+  /** Server copy this version is based on (online only), to merge with other people's edits. */
+  version?: number;
+  /** 'editor' when someone else shared the board with you to edit it. */
+  role?: 'owner' | 'editor';
+  ownerName?: string;
+  members?: Member[];
 };
 
-export type Comment = { id: number; author: string; from_owner: boolean; body: string; created_at: string };
-export type SharedBoard = { id: string; name: string; items: Item[]; share_mode: 'read' | 'comment'; approved_at: string | null; comments: Comment[] };
+export type Member = { email: string; name: string | null; state: 'pending' | 'active' };
+
+export type Comment = { id: number; author: string; from_owner: boolean; author_id?: number | null; kind?: 'text' | 'call' | 'meeting'; body: string; created_at: string;
+  meeting_start?: string; meeting_minutes?: number; meeting_cancelled?: boolean };
+export type SharedBoard = { id: string; name: string; items: Item[]; share_mode: 'read' | 'comment'; approved_at: string | null; shoot_date?: string | null; comments: Comment[] };
+
+/** 12 janvier 2027, from 'YYYY-MM-DD'. */
+export function shootLabel(day: string) {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('fr-CA', { day: 'numeric', month: 'long', year: 'numeric' });
+}

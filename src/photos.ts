@@ -1,6 +1,7 @@
 import { nanoid } from 'nanoid';
 import type { PhotoItem } from './types';
-import { imageSize, putImage } from './store';
+import { imageSize, putImage, online } from './store';
+import { post } from './odoo';
 
 const MAX_SIDE = 360;
 
@@ -27,7 +28,15 @@ export async function photoFromUrl(url: string, at: { x: number; y: number }, z:
       const blob = await res.blob();
       if (blob.type.startsWith('image/')) return await photoFromBlob(blob, at, z);
     }
-  } catch { /* blocked by the site: fall back to a link */ }
+  } catch { /* blocked by the site */ }
+  if (online) {
+    // The Stilla server downloads it instead, so the board keeps its own copy.
+    try {
+      const { id } = await post<{ id: string }>('/photos/import', { url });
+      const { w, h } = await remoteSize('/stilla/photo/' + id.slice(2));
+      return { id: nanoid(10), type: 'photo', blobId: id, x: Math.round(at.x), y: Math.round(at.y), ...sized(w, h), z };
+    } catch { /* fall back to a link */ }
+  }
   const { w, h } = await remoteSize(url);
   return { id: nanoid(10), type: 'photo', blobId: url, x: Math.round(at.x), y: Math.round(at.y), ...sized(w, h), z };
 }

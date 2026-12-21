@@ -1,3 +1,5 @@
+import { online } from './store';
+
 /** Extracts a small palette from an image with a simple k-means on a downscaled copy. */
 export async function extractPalette(src: string, k = 5): Promise<string[]> {
   const img = await loadImage(src);
@@ -51,8 +53,15 @@ function toHex(c: number[]) { return '#' + c.map((v) => Math.round(v).toString(1
  * read its pixels.
  */
 async function loadImage(src: string): Promise<HTMLImageElement> {
-  const res = await fetch(src, { mode: 'cors', cache: 'no-store' });
-  if (!res.ok) throw new Error('Photo introuvable (' + res.status + ')');
+  let res: Response | null = null;
+  try {
+    res = await fetch(src, { mode: 'cors', cache: 'no-store' });
+  } catch { /* a site that forbids reading its images: relayed below */ }
+  if ((!res || !res.ok) && online && /^https?:\/\//.test(src) && !src.startsWith(location.origin)) {
+    // Image kept as a link to another site: the Stilla server fetches it for us.
+    res = await fetch('/stilla/api/photos/remote?url=' + encodeURIComponent(src), { credentials: 'same-origin' });
+  }
+  if (!res || !res.ok) throw new Error('Photo introuvable' + (res ? ' (' + res.status + ')' : ''));
   const url = URL.createObjectURL(await res.blob());
   try {
     return await new Promise((resolve, reject) => {

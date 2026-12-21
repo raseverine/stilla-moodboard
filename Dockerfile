@@ -4,10 +4,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-# Public Supabase settings, baked into the static build.
-ARG VITE_SUPABASE_URL
-ARG VITE_SUPABASE_ANON_KEY
-ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY=$VITE_SUPABASE_ANON_KEY
+# "odoo" = online version backed by the Biinome ERP; empty = boards stay in the browser.
+ARG VITE_BACKEND=odoo
+ENV VITE_BACKEND=$VITE_BACKEND
 RUN npm run build
 
 FROM nginx:1.27-alpine

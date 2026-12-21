@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { Board } from './types';
 import { imageUrl, online } from './store';
-import { contentCount } from './types';
-import { supabase } from './supabase';
+import { contentCount, shootLabel } from './types';
+import { logout } from './odoo';
 
 const fmt = (t: number) => {
   const d = new Date(t);
@@ -16,9 +16,8 @@ export default function BoardList({ boards, onCreate }: { boards: Board[]; onCre
       <header className="bar label">
         <span>Stilla · Studio</span>
         <span>Boards{online && <> · <button className="label" onClick={() => {
-          localStorage.removeItem('stilla-boards');
-          window.postMessage({ type: 'stilla-boards', boards: [] }, location.origin);
-          supabase!.auth.signOut();
+          window.postMessage({ type: 'stilla-signed-out' }, location.origin);
+          logout().finally(() => location.reload());
         }}>Déconnexion</button> · <a className="label" href="#/mot-de-passe">Mot de passe</a></>}</span>
         <span>{today} · {String(boards.length).padStart(2, '0')} boards</span>
         <button className="end" onClick={onCreate}>+ Nouveau board</button>
@@ -32,8 +31,12 @@ export default function BoardList({ boards, onCreate }: { boards: Board[]; onCre
               <span>{String(i + 1).padStart(2, '0')} · {fmt(b.updatedAt)}</span>
               <span>{contentCount(b.items)} éléments</span>
             </span>
-            <span className="choice">{b.name}</span>
-            <span className="label">{b.shareToken ? (b.approvedAt ? 'Partagé · Approuvé' : 'Partagé') : 'Privé'}</span>
+            <span className="choice accent">{b.name}</span>
+            {b.shootDate && <span className="label accent">Shooting le {shootLabel(b.shootDate)}</span>}
+            <span className="label">{b.role === 'editor' ? `Partagé par ${b.ownerName ?? '…'}`
+              : [b.shareToken ? (b.approvedAt ? 'Lien client · Approuvé' : 'Lien client') : '',
+                 b.members?.length ? `${b.members.length} collaborateur${b.members.length > 1 ? 's' : ''}` : '']
+                .filter(Boolean).join(' · ') || 'Privé'}</span>
           </a>
         ))}
         <button className="thumb-new choice" onClick={onCreate}>+ Nouveau board</button>
