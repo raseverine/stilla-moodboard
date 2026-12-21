@@ -41,7 +41,13 @@ export type Board = {
   members?: Member[];
 };
 
-export type Member = { email: string; name: string | null; state: 'pending' | 'active' };
+/** pending: invited by email, no account yet; invited: the request waits in their notifications. */
+export type Member = { email: string; name: string | null; state: 'pending' | 'invited' | 'active' | 'declined' };
+
+/** Someone asks you to collaborate on their board. */
+export type Invitation = { id: number; board_id: string; board_name: string; from: string; item_count: number; created_at: string };
+/** Someone answered a collaboration request you sent. */
+export type InviteAnswer = { id: number; board_id: string; board_name: string; who: string; accepted: boolean; answered_at: string };
 
 export type Comment = { id: number; author: string; from_owner: boolean; author_id?: number | null; kind?: 'text' | 'call' | 'meeting'; body: string; created_at: string;
   meeting_start?: string; meeting_minutes?: number; meeting_cancelled?: boolean };

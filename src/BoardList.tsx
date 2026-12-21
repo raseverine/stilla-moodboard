@@ -9,7 +9,7 @@ const fmt = (t: number) => {
   return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0');
 };
 
-export default function BoardList({ boards, onCreate }: { boards: Board[]; onCreate: () => void }) {
+export default function BoardList({ boards, onCreate, inbox }: { boards: Board[]; onCreate: () => void; inbox?: React.ReactNode }) {
   const today = new Date().toLocaleDateString('fr-CA', { weekday: 'long', day: 'numeric', month: 'short' });
   return (
     <div className="page">
@@ -22,6 +22,7 @@ export default function BoardList({ boards, onCreate }: { boards: Board[]; onCre
         <span>{today} · {String(boards.length).padStart(2, '0')} boards</span>
         <button className="end" onClick={onCreate}>+ Nouveau board</button>
       </header>
+      {inbox}
       <h1 className="title">Mood boards</h1>
       <nav className="thumbs" aria-label="Liste des boards">
         {boards.map((b, i) => (
@@ -35,7 +36,7 @@ export default function BoardList({ boards, onCreate }: { boards: Board[]; onCre
             {b.shootDate && <span className="label accent">Shooting le {shootLabel(b.shootDate)}</span>}
             <span className="label">{b.role === 'editor' ? `Partagé par ${b.ownerName ?? '…'}`
               : [b.shareToken ? (b.approvedAt ? 'Lien client · Approuvé' : 'Lien client') : '',
-                 b.members?.length ? `${b.members.length} collaborateur${b.members.length > 1 ? 's' : ''}` : '']
+                 collaborators(b)]
                 .filter(Boolean).join(' · ') || 'Privé'}</span>
           </a>
         ))}
@@ -46,6 +47,14 @@ export default function BoardList({ boards, onCreate }: { boards: Board[]; onCre
       )}
     </div>
   );
+}
+
+/** « 2 collaborateurs », or « 1 invitation en attente » while nobody has answered yet. */
+function collaborators(b: Board) {
+  const active = b.members?.filter((m) => m.state === 'active').length ?? 0;
+  const waiting = b.members?.filter((m) => m.state === 'pending' || m.state === 'invited').length ?? 0;
+  return [active ? `${active} collaborateur${active > 1 ? 's' : ''}` : '',
+          waiting ? `${waiting} invitation${waiting > 1 ? 's' : ''} en attente` : ''].filter(Boolean).join(' · ');
 }
 
 /** Mosaic of the board's first photos, or of its first palette, as a thumbnail. */

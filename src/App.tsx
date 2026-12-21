@@ -7,6 +7,7 @@ import BoardView from './BoardView';
 import SharedView from './SharedView';
 import Login, { SetPassword } from './Login';
 import ClipView from './ClipView';
+import { InboxNotice, InboxPanel, useInbox } from './Notifications';
 import type { Item } from './types';
 
 function useHash() {
@@ -62,6 +63,14 @@ function Studio() {
   const latest = useRef<Board[]>([]);
 
   useEffect(() => { loadBoards().then(setBoards).catch((e) => setError(e.message)); }, []);
+
+  // Collaboration requests: accepting one adds the board to the list and opens it.
+  const inbox = useInbox((b) => {
+    const next = [b, ...latest.current.filter((x) => x.id !== b.id)];
+    latest.current = next;
+    setBoards(next);
+    location.hash = '#/b/' + b.id;
+  });
 
   // The browser extension added a photo in the background: take the server's version of
   // every board, except those with changes not yet saved here.
@@ -192,8 +201,8 @@ function Studio() {
     <>
       {error && <p className="error label" role="alert">{error}</p>}
       {current
-        ? <BoardView board={current} onChange={update} onDelete={() => remove(current.id)} saved={saved} />
-        : <BoardList boards={boards} onCreate={create} />}
+        ? <><BoardView board={current} onChange={update} onDelete={() => remove(current.id)} saved={saved} /><InboxNotice state={inbox} /></>
+        : <BoardList boards={boards} onCreate={create} inbox={<InboxPanel state={inbox} />} />}
     </>
   );
 }

@@ -32,6 +32,15 @@ export default function SharePanel({ board, onChange, onClose, onChat }: { board
     } catch (error) { setErr((error as Error).message); }
     setBusy(false);
   };
+  const doReinvite = async (email: string) => {
+    setBusy(true); setErr('');
+    try {
+      const list = await inviteMember(board.id, email);
+      setMembers(list);
+      onChange({ ...board, members: list });
+    } catch (error) { setErr((error as Error).message); }
+    setBusy(false);
+  };
   const doRemove = async (email: string) => {
     if (!confirm(`Retirer ${email} de ce board ?`)) return;
     try {
@@ -79,7 +88,7 @@ export default function SharePanel({ board, onChange, onClose, onChat }: { board
       <p className="label share-head">Collaborer</p>
       {owner ? (
         <>
-          <p className="body">Inviter quelqu’un à modifier ce board avec vous. Il reçoit un courriel et le retrouve dans sa liste.</p>
+          <p className="body">Inviter quelqu’un à modifier ce board avec vous. S’il a un compte Stilla, la demande arrive dans ses notifications ; sinon il reçoit un courriel pour créer son compte. Le board rejoint sa liste quand il accepte.</p>
           <form onSubmit={doInvite} className="comment-form share-mail">
             <div className="grow">
               <label htmlFor="invite" className="label">Courriel</label>
@@ -95,8 +104,11 @@ export default function SharePanel({ board, onChange, onClose, onChat }: { board
       {members.map((m) => (
         <div key={m.email} className="member">
           <span className="body">{m.name ?? m.email}</span>
-          <span className="label dim2">{m.state === 'active' ? (m.name ? m.email : 'Actif') : 'Invitation envoyée'}</span>
-          {owner && <button className="label" onClick={() => doRemove(m.email)}>Retirer</button>}
+          <span className="label dim2">{m.state === 'active' ? (m.name ? m.email : 'Actif')
+            : m.state === 'invited' ? 'En attente de réponse' : m.state === 'declined' ? 'A refusé' : 'Courriel envoyé, pas encore de compte'}</span>
+          {owner && (m.state === 'declined'
+            ? <button className="label" disabled={busy} onClick={() => doReinvite(m.email)}>Réinviter</button>
+            : <button className="label" onClick={() => doRemove(m.email)}>Retirer</button>)}
         </div>
       ))}
     </section>

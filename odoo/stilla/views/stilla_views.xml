@@ -45,6 +45,8 @@
                                     <field name="email"/>
                                     <field name="user_id"/>
                                     <field name="state"/>
+                                    <field name="invited_by_id" optional="hide"/>
+                                    <field name="answered_at" optional="hide"/>
                                 </list>
                             </field>
                         </page>

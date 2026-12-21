@@ -139,11 +139,21 @@ class TestStillaApi(HttpCase):
         self.assertEqual(r['board']['members'], [{'email': 'jo@example.com', 'name': None, 'state': 'pending'}])
         mail = self.env['mail.mail'].sudo().search([('email_to', '=', 'jo@example.com')])
         self.assertEqual(len(mail), 1)
-        self.assertIn('#/b/board-col', mail.body_html)
+        self.assertIn('Créez votre compte', mail.body_html)
         self.assertEqual(self.call('/stilla/api/boards/board-col/members', {'email': 'jo@example.com'})[0], 409)
         self.call('/stilla/api/logout', {})
-        # Signing up with that address gives access.
+        # Signing up with that address brings the request to the app's notifications; nothing shows before accepting.
         self.signup('jo@example.com')
+        self.assertEqual(self.call('/stilla/api/boards')[1]['boards'], [])
+        self.assertEqual(self.call('/stilla/api/boards/board-col')[0], 404)
+        st, r = self.call('/stilla/api/notifications')
+        self.assertEqual(st, 200, r)
+        self.assertEqual([(i['board_id'], i['board_name'], i['from']) for i in r['invitations']], [('board-col', 'Studio', 'Test')])
+        self.assertEqual(r['answers'], [])
+        st, r = self.call('/stilla/api/notifications/accept', {'id': r['invitations'][0]['id']})
+        self.assertEqual(st, 200, r)
+        self.assertEqual(r['board']['id'], 'board-col')
+        self.assertEqual(self.call('/stilla/api/notifications')[1]['invitations'], [])
         boards = self.call('/stilla/api/boards')[1]['boards']
         self.assertEqual([(b['id'], b['role'], b['owner_name'], b['share_token']) for b in boards],
                          [('board-col', 'editor', 'Test', None)])
@@ -172,10 +182,39 @@ class TestStillaApi(HttpCase):
         self.assertTrue(board.exists())
         self.assertEqual(self.call('/stilla/api/boards')[1]['boards'], [])
         self.call('/stilla/api/logout', {})
-        # Invite an existing account: active at once; removing takes access away.
         self.call('/stilla/api/login', {'email': 'ida@example.com', 'password': 'motdepasse1'})
+        # Invite an existing account: a request in the app, no email; they can decline.
+        mails = self.env['mail.mail'].sudo().search_count([('email_to', '=', 'jo@example.com')])
         r = self.call('/stilla/api/boards/board-col/members', {'email': 'jo@example.com'})[1]
-        self.assertEqual(r['board']['members'][0]['state'], 'active')
+        self.assertEqual(r['board']['members'][0]['state'], 'invited')
+        self.assertEqual(self.env['mail.mail'].sudo().search_count([('email_to', '=', 'jo@example.com')]), mails)
+        self.call('/stilla/api/logout', {})
+        self.call('/stilla/api/login', {'email': 'jo@example.com', 'password': 'motdepasse1'})
+        inv = self.call('/stilla/api/notifications')[1]['invitations']
+        self.assertEqual(len(inv), 1)
+        self.assertEqual(self.call('/stilla/api/notifications/decline', {'id': inv[0]['id']})[0], 200)
+        self.assertEqual(self.call('/stilla/api/notifications/accept', {'id': inv[0]['id']})[0], 404)
+        self.assertEqual(self.call('/stilla/api/boards')[1]['boards'], [])
+        self.call('/stilla/api/logout', {})
+        self.call('/stilla/api/login', {'email': 'ida@example.com', 'password': 'motdepasse1'})
+        # The owner is told in the app, until they dismiss it.
+        answers = self.call('/stilla/api/notifications')[1]['answers']
+        self.assertEqual([(a['board_id'], a['who'], a['accepted']) for a in answers], [('board-col', 'Test', False)])
+        self.call('/stilla/api/notifications/seen', {'ids': [a['id'] for a in answers]})
+        self.assertEqual(self.call('/stilla/api/notifications')[1]['answers'], [])
+        self.assertEqual(self.call('/stilla/api/boards/board-col')[1]['board']['members'][0]['state'], 'declined')
+        # Declined: the owner may ask again; this time it is accepted.
+        r = self.call('/stilla/api/boards/board-col/members', {'email': 'jo@example.com'})[1]
+        self.assertEqual(r['board']['members'][0]['state'], 'invited')
+        self.call('/stilla/api/logout', {})
+        self.call('/stilla/api/login', {'email': 'jo@example.com', 'password': 'motdepasse1'})
+        inv = self.call('/stilla/api/notifications')[1]['invitations']
+        self.assertEqual(self.call('/stilla/api/notifications/accept', {'id': inv[0]['id']})[0], 200)
+        self.assertEqual([b['id'] for b in self.call('/stilla/api/boards')[1]['boards']], ['board-col'])
+        self.call('/stilla/api/logout', {})
+        self.call('/stilla/api/login', {'email': 'ida@example.com', 'password': 'motdepasse1'})
+        self.assertEqual([a['accepted'] for a in self.call('/stilla/api/notifications')[1]['answers']], [True])
+        self.assertEqual(self.call('/stilla/api/boards/board-col')[1]['board']['members'][0]['state'], 'active')
         r = self.call('/stilla/api/boards/board-col/members/remove', {'email': 'jo@example.com'})[1]
         self.assertEqual(r['board']['members'], [])
 
