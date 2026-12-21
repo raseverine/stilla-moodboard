@@ -272,8 +272,9 @@ class StillaApi(http.Controller):
     def _mine(self):
         # Own boards and boards shared for editing. Rules already say this, except for
         # administrators, who see everything in the ERP: filter explicitly.
+        # Collaborators only once they have accepted the invitation.
         uid = request.env.uid
-        return ['|', ('owner_id', '=', uid), ('member_ids.user_id', '=', uid)]
+        return ['|', ('owner_id', '=', uid), ('member_ids', 'any', [('user_id', '=', uid), ('answer', '=', 'accepted')])]
 
     def _boards(self):
         return request.env['stilla.board'].search(self._mine())
@@ -355,11 +356,21 @@ class StillaApi(http.Controller):
         me = request.env.user
         if email in {(me.email or '').lower(), me.login.lower()}:
             raise ApiError('C’est votre propre adresse.')
-        if board.sudo().member_ids.filtered(lambda m: m.email == email):
-            raise ApiError('Cette personne collabore déjà sur ce board.', 409)
         user = request.env['res.users'].sudo().search(['|', ('login', '=ilike', email), ('email', '=ilike', email)], limit=1)
-        request.env['stilla.member'].sudo().create({'board_id': board.id, 'email': email, 'user_id': user.id or False})
-        self._send_invitation(board, email, has_account=bool(user))
+        member = board.sudo().member_ids.filtered(lambda m: m.email == email)
+        if member and member.answer != 'declined':
+            raise ApiError('Cette personne collabore déjà sur ce board.', 409)
+        vals = {'user_id': user.id or False, 'invited_by_id': me.id, 'answer': 'waiting', 'answered_at': False,
+                'answer_seen': True}
+        if member:
+            # Declined earlier: ask again.
+            member.write(vals)
+        else:
+            request.env['stilla.member'].sudo().create({'board_id': board.id, 'email': email, **vals})
+        # Someone with an account gets the request in the app (notifications); the others by email,
+        # to create their account first.
+        if not user:
+            self._send_invitation(board, email)
         return {'board': board._to_api()}
 
     @http.route('/stilla/api/boards/<string:key>/members/remove', type='http', auth='public', methods=['POST'], csrf=False)
@@ -370,14 +381,14 @@ class StillaApi(http.Controller):
         board.sudo().member_ids.filtered(lambda m: m.email == email).unlink()
         return {'board': board._to_api()}
 
-    def _send_invitation(self, board, email, has_account):
+    def _send_invitation(self, board, email):
         ICP = request.env['ir.config_parameter'].sudo()
         app = ICP.get_param('stilla.app_url', 'https://inspiration.biinome.app').rstrip('/')
         inviter = request.env.user.name
         name = escape(board.name or 'Mood board')
-        link = f'{app}/#/b/{board.key}'
-        how = ('Connectez-vous avec cette adresse pour l’ouvrir.' if has_account
-               else 'Créez votre compte Stilla avec cette adresse (« Créer un compte »), le board sera dans votre liste.')
+        link = f'{app}/#/'
+        how = ('Créez votre compte Stilla avec cette adresse (« Créer un compte ») : '
+               'l’invitation vous attendra dans les notifications de l’app, pour l’accepter.')
         body = (f'<p>Bonjour,</p><p>{escape(inviter)} vous invite à collaborer sur le mood board « {name} ».</p>'
                 f'<p><a href="{link}">{link}</a></p><p>{how}</p><p>Stilla</p>')
         request.env['mail.mail'].sudo().create({
@@ -386,6 +397,47 @@ class StillaApi(http.Controller):
             'body_html': body,
             'auto_delete': True,
         })
+
+    # ---------------------------------------------------------- notifications
+
+    @http.route('/stilla/api/notifications', type='http', auth='public', methods=['GET'], csrf=False, readonly=True)
+    @endpoint(login=True)
+    def notifications(self):
+        """Collaboration requests waiting for an answer, and answers to the requests I sent."""
+        Member = request.env['stilla.member'].sudo()
+        uid = request.env.uid
+        asked = Member.search([('user_id', '=', uid), ('answer', '=', 'waiting')], order='write_date desc, id desc')
+        answered = Member.search([('board_id.owner_id', '=', uid), ('answer', '!=', 'waiting'), ('answer_seen', '=', False)],
+                                 order='answered_at desc, id desc')
+        return {'invitations': [m._to_invitation() for m in asked], 'answers': [m._to_answer() for m in answered]}
+
+    def _my_invitation(self, ident):
+        member = request.env['stilla.member'].sudo().search(
+            [('id', '=', ident if isinstance(ident, int) else 0), ('user_id', '=', request.env.uid), ('answer', '=', 'waiting')])
+        if not member:
+            raise ApiError('Invitation introuvable ou déjà traitée.', 404)
+        return member
+
+    @http.route('/stilla/api/notifications/accept', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(login=True, write=True)
+    def invitation_accept(self):
+        member = self._my_invitation(_body().get('id'))
+        member._respond(True)
+        return {'board': request.env['stilla.board'].browse(member.board_id.id)._to_api()}
+
+    @http.route('/stilla/api/notifications/decline', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(login=True, write=True)
+    def invitation_decline(self):
+        self._my_invitation(_body().get('id'))._respond(False)
+        return {'ok': True}
+
+    @http.route('/stilla/api/notifications/seen', type='http', auth='public', methods=['POST'], csrf=False)
+    @endpoint(login=True, write=True)
+    def answer_seen(self):
+        ids = [i for i in (_body().get('ids') or []) if isinstance(i, int)]
+        request.env['stilla.member'].sudo().search(
+            [('id', 'in', ids), ('board_id.owner_id', '=', request.env.uid)]).write({'answer_seen': True})
+        return {'ok': True}
 
     @http.route('/stilla/api/boards/<string:key>/comments', type='http', auth='public',
                 methods=['GET'], csrf=False, readonly=True)

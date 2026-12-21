@@ -1,6 +1,6 @@
 import { get, set, del } from 'idb-keyval';
 import { nanoid } from 'nanoid';
-import type { Board, Comment, Member, SharedBoard } from './types';
+import type { Board, Comment, Invitation, InviteAnswer, Member, SharedBoard } from './types';
 import { odooOn, get as apiGet, post, upload } from './odoo';
 import type { ApiError } from './odoo';
 
@@ -163,6 +163,28 @@ export async function inviteMember(boardId: string, email: string): Promise<Memb
 export async function removeMember(boardId: string, email: string): Promise<Member[]> {
   const { board } = await post<{ board: Row }>(`/boards/${encodeURIComponent(boardId)}/members/remove`, { email });
   return board.members;
+}
+
+/* Notifications (online only): collaboration requests, and answers to the ones you sent. */
+
+export type Inbox = { invitations: Invitation[]; answers: InviteAnswer[] };
+
+export async function loadInbox(): Promise<Inbox> {
+  if (!online) return { invitations: [], answers: [] };
+  return apiGet<Inbox>('/notifications');
+}
+
+/** Accepts a request; returns the board, now in your list. */
+export async function acceptInvitation(id: number): Promise<Board> {
+  return fromRow((await post<{ board: Row }>('/notifications/accept', { id })).board);
+}
+
+export async function declineInvitation(id: number): Promise<void> {
+  await post('/notifications/decline', { id });
+}
+
+export async function dismissAnswers(ids: number[]): Promise<void> {
+  await post('/notifications/seen', { ids });
 }
 
 export async function loadShared(token: string): Promise<SharedBoard | null> {

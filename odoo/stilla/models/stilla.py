@@ -65,6 +65,12 @@ class StillaBoard(models.Model):
             'updated_at': _iso(self.client_updated_at or self.write_date),
         }
 
+    def _team(self):
+        """Accounts working on the board: the owner and the collaborators who accepted."""
+        self.ensure_one()
+        board = self.sudo()
+        return board.owner_id | board.member_ids.filtered(lambda m: m.answer == 'accepted').user_id
+
     def _call_url(self, user=None):
         """Address of the board's video room (Odoo Discuss), creating it the first time.
         Anyone with the address joins: the studio's accounts directly, the client as a guest."""
@@ -72,7 +78,7 @@ class StillaBoard(models.Model):
         board = self.sudo()
         channel = board.call_channel_id
         if not channel:
-            partners = (board.owner_id | board.member_ids.user_id).partner_id
+            partners = board._team().partner_id
             channel = self.env['discuss.channel'].sudo().create({
                 'name': f'Stilla · {board.name or "Mood board"}',
                 'channel_type': 'channel',
@@ -112,18 +118,50 @@ class StillaMember(models.Model):
     board_id = fields.Many2one('stilla.board', 'Tableau', required=True, index=True, ondelete='cascade')
     email = fields.Char('Courriel', required=True, index=True)
     user_id = fields.Many2one('res.users', 'Compte', index=True, ondelete='cascade')
-    state = fields.Selection([('pending', 'Invitation envoyée'), ('active', 'Actif')], compute='_compute_state', store=True)
+    invited_by_id = fields.Many2one('res.users', 'Invité par', ondelete='set null', default=lambda self: self.env.user)
+    # The invitation is a request: the board only joins the person's list once they accept it in the app.
+    answer = fields.Selection([('waiting', 'En attente'), ('accepted', 'Acceptée'), ('declined', 'Refusée')],
+                              'Réponse', default='waiting', required=True)
+    answered_at = fields.Datetime('Répondu le')
+    # The owner has seen the answer in their notifications.
+    answer_seen = fields.Boolean('Réponse vue', default=True)
+    state = fields.Selection([('pending', 'Invitation envoyée'), ('invited', 'En attente de réponse'),
+                              ('active', 'Actif'), ('declined', 'Refusée')], compute='_compute_state', store=True)
 
     _board_email_unique = models.Constraint('UNIQUE(board_id, email)', 'Cette personne collabore déjà sur ce tableau.')
 
-    @api.depends('user_id')
+    @api.depends('user_id', 'answer')
     def _compute_state(self):
         for m in self:
-            m.state = 'active' if m.user_id else 'pending'
+            m.state = ('declined' if m.answer == 'declined' else 'active' if m.answer == 'accepted'
+                       else 'invited' if m.user_id else 'pending')
+
+    def _respond(self, accept):
+        self.sudo().write({'answer': 'accepted' if accept else 'declined', 'answered_at': fields.Datetime.now(),
+                           'answer_seen': False})
 
     def _to_api(self):
         self.ensure_one()
         return {'email': self.email, 'name': self.user_id.name or None, 'state': self.state}
+
+    def _to_invitation(self):
+        """A collaboration request, as the invited person sees it in the app."""
+        self.ensure_one()
+        m = self.sudo()
+        return {
+            'id': m.id, 'board_id': m.board_id.key, 'board_name': m.board_id.name or 'Sans titre',
+            'from': (m.invited_by_id or m.board_id.owner_id).name, 'item_count': m.board_id.item_count,
+            'created_at': _iso(m.write_date or m.create_date),
+        }
+
+    def _to_answer(self):
+        """The invited person's answer, as the owner sees it in the app."""
+        self.ensure_one()
+        m = self.sudo()
+        return {
+            'id': m.id, 'board_id': m.board_id.key, 'board_name': m.board_id.name or 'Sans titre',
+            'who': m.user_id.name or m.email, 'accepted': m.answer == 'accepted', 'answered_at': _iso(m.answered_at),
+        }
 
 
 class StillaComment(models.Model):
@@ -154,7 +192,7 @@ class StillaComment(models.Model):
         if 'calendar.event' not in self.env:
             return
         board = self.board_id.sudo()
-        partners = (board.owner_id | board.member_ids.user_id).partner_id
+        partners = board._team().partner_id
         start = self.meeting_start
         lines = [f'Board Stilla : {board.name or "Sans titre"}', f'Planifiée par {self.author}' + ('' if self.from_owner else ' (client)')]
         if self.body and self.body != 'Rencontre':

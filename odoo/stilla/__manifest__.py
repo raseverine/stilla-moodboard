@@ -1,6 +1,6 @@
 {
     'name': 'Stilla — mood boards',
-    'version': '19.0.1.6.0',
+    'version': '19.0.1.7.0',
     'summary': "Backend de l'app Stilla (inspiration.biinome.app) : tableaux, photos, commentaires, lien client, comptes",
     'category': 'Productivity',
     'author': 'BiiNÔME',
