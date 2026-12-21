@@ -39,17 +39,21 @@ export default function SharedView({ token }: { token: string }) {
     setBusy(false);
   };
   const fmt = (s: string) => new Date(s).toLocaleDateString('fr-CA', { day: 'numeric', month: 'short' });
+  // Shown inside another app (Jalon attaches boards to its cards): tighter, and the host already shows the name.
+  const embedded = window.self !== window.top;
 
   return (
-    <div className="page">
+    <div className={'page' + (embedded ? ' embedded' : '')}>
       <header className="bar label">
         <span>Board partagé</span>
         <span>{board.name}</span>
         <span>{contentCount(board.items)} éléments</span>
         <span className="end">{board.approved_at ? 'Approuvé · ' + fmt(board.approved_at) : canComment ? 'En attente d’approbation' : 'Lecture seule'}</span>
       </header>
-      <h1 className="title accent">{board.name}{board.shoot_date && <span className="title-date">Shooting le {shootLabel(board.shoot_date)}</span>}
-        {meeting && <span className="title-date">Rencontre : {whenLabel(meeting.meeting_start!, meeting.meeting_minutes ?? 60)}</span>}</h1>
+      {(!embedded || board.shoot_date || meeting) && (
+        <h1 className="title accent">{board.name}{board.shoot_date && <span className="title-date">Shooting le {shootLabel(board.shoot_date)}</span>}
+          {meeting && <span className="title-date">Rencontre : {whenLabel(meeting.meeting_start!, meeting.meeting_minutes ?? 60)}</span>}</h1>
+      )}
       <StaticBoard items={board.items} onOpen={(id) => setViewing(photosOf(board.items).findIndex((p) => p.id === id))} />
       {viewing !== null && <Viewer photos={photosOf(board.items)} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />}
       {error && <p className="label" role="alert">{error}</p>}

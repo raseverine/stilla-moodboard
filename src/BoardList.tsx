@@ -18,7 +18,7 @@ export default function BoardList({ boards, onCreate, inbox }: { boards: Board[]
         <span>Boards{online && <> · <button className="label" onClick={() => {
           window.postMessage({ type: 'stilla-signed-out' }, location.origin);
           logout().finally(() => location.reload());
-        }}>Déconnexion</button> · <a className="label" href="#/mot-de-passe">Mot de passe</a></>}</span>
+        }}>Déconnexion</button> · <a className="label" href="#/mot-de-passe">Mot de passe</a></>} · <a className="label" href="#/extension">Extension</a></span>
         <span>{today} · {String(boards.length).padStart(2, '0')} boards</span>
         <button className="end" onClick={onCreate}>+ Nouveau board</button>
       </header>
