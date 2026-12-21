@@ -1,28 +1,28 @@
 import { useEffect, useState } from 'react';
 import type { Board } from './types';
 import { imageUrl, online } from './store';
-import { contentCount } from './types';
-import { supabase } from './supabase';
+import { contentCount, shootLabel } from './types';
+import { logout } from './odoo';
 
 const fmt = (t: number) => {
   const d = new Date(t);
   return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0');
 };
 
-export default function BoardList({ boards, onCreate }: { boards: Board[]; onCreate: () => void }) {
+export default function BoardList({ boards, onCreate, inbox }: { boards: Board[]; onCreate: () => void; inbox?: React.ReactNode }) {
   const today = new Date().toLocaleDateString('fr-CA', { weekday: 'long', day: 'numeric', month: 'short' });
   return (
     <div className="page">
       <header className="bar label">
         <span>Stilla · Studio</span>
         <span>Boards{online && <> · <button className="label" onClick={() => {
-          localStorage.removeItem('stilla-boards');
-          window.postMessage({ type: 'stilla-boards', boards: [] }, location.origin);
-          supabase!.auth.signOut();
+          window.postMessage({ type: 'stilla-signed-out' }, location.origin);
+          logout().finally(() => location.reload());
         }}>Déconnexion</button> · <a className="label" href="#/mot-de-passe">Mot de passe</a></>}</span>
         <span>{today} · {String(boards.length).padStart(2, '0')} boards</span>
         <button className="end" onClick={onCreate}>+ Nouveau board</button>
       </header>
+      {inbox}
       <h1 className="title">Mood boards</h1>
       <nav className="thumbs" aria-label="Liste des boards">
         {boards.map((b, i) => (
@@ -32,8 +32,12 @@ export default function BoardList({ boards, onCreate }: { boards: Board[]; onCre
               <span>{String(i + 1).padStart(2, '0')} · {fmt(b.updatedAt)}</span>
               <span>{contentCount(b.items)} éléments</span>
             </span>
-            <span className="choice">{b.name}</span>
-            <span className="label">{b.shareToken ? (b.approvedAt ? 'Partagé · Approuvé' : 'Partagé') : 'Privé'}</span>
+            <span className="choice accent">{b.name}</span>
+            {b.shootDate && <span className="label accent">Shooting le {shootLabel(b.shootDate)}</span>}
+            <span className="label">{b.role === 'editor' ? `Partagé par ${b.ownerName ?? '…'}`
+              : [b.shareToken ? (b.approvedAt ? 'Lien client · Approuvé' : 'Lien client') : '',
+                 collaborators(b)]
+                .filter(Boolean).join(' · ') || 'Privé'}</span>
           </a>
         ))}
         <button className="thumb-new choice" onClick={onCreate}>+ Nouveau board</button>
@@ -43,6 +47,14 @@ export default function BoardList({ boards, onCreate }: { boards: Board[]; onCre
       )}
     </div>
   );
+}
+
+/** « 2 collaborateurs », or « 1 invitation en attente » while nobody has answered yet. */
+function collaborators(b: Board) {
+  const active = b.members?.filter((m) => m.state === 'active').length ?? 0;
+  const waiting = b.members?.filter((m) => m.state === 'pending' || m.state === 'invited').length ?? 0;
+  return [active ? `${active} collaborateur${active > 1 ? 's' : ''}` : '',
+          waiting ? `${waiting} invitation${waiting > 1 ? 's' : ''} en attente` : ''].filter(Boolean).join(' · ');
 }
 
 /** Mosaic of the board's first photos, or of its first palette, as a thumbnail. */

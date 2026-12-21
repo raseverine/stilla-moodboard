@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { nanoid } from 'nanoid';
 import type { Board, Item, Shape } from './types';
-import { contentCount, isShape, shapesOf } from './types';
+import { contentCount, isShape, shapesOf, shootLabel } from './types';
 import Links from './Links';
 import { imageUrl, deleteImage } from './store';
 import { extractPalette } from './colors';
@@ -15,6 +15,11 @@ import { GRID, align, distribute, snapMove, snapResize, unionBox } from './layou
 import type { AlignMode, Box, Guide } from './layout';
 import { online } from './store';
 import SharePanel from './SharePanel';
+import ChatWindow, { useMessages, useUnread } from './ChatWindow';
+import { me } from './odoo';
+import { boardCall, boardMeeting, cancelBoardMeeting, ownerComments, ownerReply } from './store';
+import { nextMeeting } from './MeetingPicker';
+import type { Comment } from './types';
 import ToolRail, { glyphs } from './ToolRail';
 import ShootMode from './ShootMode';
 import type { Placeable } from './ToolRail';
@@ -59,6 +64,12 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
   const pinching = useRef(false);
   const [busy, setBusy] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [chat, setChat] = useState<'open' | 'min' | 'closed'>('closed');
+  const chatOn = online;
+  const { msgs, reload: reloadChat } = useMessages(board.id, () => (chatOn ? ownerComments(board.id) : Promise.resolve([])));
+  const meeting = nextMeeting(msgs);
+  const isMine = (c: Comment) => c.from_owner && (c.author_id ? c.author_id === me?.id : board.role !== 'editor');
+  const unread = useUnread(board.id, msgs, chat === 'open', isMine);
   const [shooting, setShooting] = useState(false);
   // Photo whose internal note is being written.
   const [annotating, setAnnotating] = useState<string | null>(null);
@@ -153,10 +164,29 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
   };
 
   const addSection = (drop?: { x: number; y: number }) => {
+    // With something selected, the section frames the selection.
+    if (!drop && selShapes().length) { sectionFromSelection(); return; }
     const c = drop ?? viewCenter();
     const it: Item = { id: nanoid(10), type: 'section', title: 'Section', x: Math.round(c.x - 300), y: Math.round(c.y - 200), w: 600, h: 400, z: topZ() };
     setItems((items) => [...items, it]);
     setSelected(it.id);
+  };
+
+  /** A section framing the selected items, title ready to type. */
+  const sectionFromSelection = () => {
+    const shapes = selShapes();
+    if (!shapes.length) return;
+    const pad = 32;
+    const u = unionBox(shapes);
+    const it: Item = { id: nanoid(10), type: 'section', title: 'Section',
+      x: Math.round(u.x - pad), y: Math.round(u.y - pad), w: Math.round(u.w + 2 * pad), h: Math.round(u.h + 2 * pad),
+      z: Math.max(0, Math.min(...shapes.map((o) => o.z)) - 1) };
+    setItems((items) => [...items, it]);
+    setSelected(it.id);
+    setTimeout(() => {
+      const input = document.querySelector(`[data-id="${it.id}"] .section-title`) as HTMLInputElement | null;
+      input?.focus(); input?.select();
+    }, 50);
   };
 
   const addPalette = (colors = ['#1C1C1E', '#5D6066', '#8E9094', '#C6C8CC', '#F2F3F5'], label = 'Palette', near?: Shape, drop?: { x: number; y: number }) => {
@@ -492,15 +522,22 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
       {shooting && <ShootMode board={board} onChange={onChange} onClose={() => setShooting(false)} />}
       <header className="bar label">
         <a href="#/">← Boards</a>
-        <input className="name-input label" aria-label="Nom du board" value={board.name}
-          onChange={(e) => onChange({ ...board, name: e.target.value })} />
-        <span className="count">{contentCount(board.items)} éléments · {busy ? 'Import…' : saved ? 'Enregistré' : 'Enregistrement…'}</span>
+        <span className="board-title">
+          <input className="name-input label" aria-label="Nom du board" value={board.name} placeholder="Sans titre"
+            size={Math.max(8, board.name.length + 1)}
+            onChange={(e) => onChange({ ...board, name: e.target.value })} />
+          <ShootDate value={board.shootDate ?? null} onChange={(shootDate) => onChange({ ...board, shootDate })} />
+
+        </span>
+        <span className="count">{meeting && <><button className="shoot-date" onClick={() => setChat('open')} title="Voir dans la discussion">Rencontre {meetLabel(meeting.meeting_start!)}</button> · </>}{!meeting && <>{contentCount(board.items)} éléments · </>}{busy ? 'Import…' : saved ? 'Enregistré' : 'Enregistrement…'}</span>
         <span className="end gap">
           <button onClick={() => changeZoom(-1)} aria-label="Dézoomer">−</button>
-          <span>{Math.round(zoom * 100)} %</span>
+          <span className="zoom-pct">{Math.round(zoom * 100)}{'\u00a0'}%</span>
           <button onClick={() => changeZoom(1)} aria-label="Zoomer">+</button>
           <button onClick={fit} title="Tout voir">Ajuster</button>
-          <button onClick={() => { if (confirm('Supprimer ce board et ses photos ?')) onDelete(); }}>Supprimer</button>
+          {board.role === 'editor'
+            ? <button onClick={() => { if (confirm(`Quitter ce board ? ${board.ownerName ?? 'Son propriétaire'} pourra vous réinviter.`)) onDelete(); }}>Quitter</button>
+            : <button onClick={() => { if (confirm('Supprimer ce board et ses photos ?')) onDelete(); }}>Supprimer</button>}
           <button onClick={() => { document.documentElement.requestFullscreen?.().catch(() => {}); setShooting(true); }} title="Plein écran pour le shooting">Plateau</button>
           <button onClick={() => setSharing(!sharing)} disabled={!online}
             title={online ? '' : 'Le partage demande la version en ligne'}>Partager</button>
@@ -563,6 +600,7 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
           <button onClick={extract} disabled={busy}>Extraire les couleurs</button>
           <button aria-pressed={annotating === selectedItem.id} onClick={() => setAnnotating(annotating === selectedItem.id ? null : selectedItem.id)}
             title="Note pour le studio, affichée en mode Plateau, jamais montrée au client">Note interne</button>
+          <button onClick={sectionFromSelection}>Créer une section</button>
           <span className="selbar-end"><button onClick={() => removeItem(selectedItem.id)}>Retirer</button></span>
         </div>
       ) : sel.length > 1 ? (
@@ -578,6 +616,8 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
           <span className="dim2">Répartir</span>
           <button onClick={() => doDistribute('x')} disabled={sel.length < 3} title={sel.length < 3 ? 'Sélectionner au moins 3 éléments' : ''}>Horizontalement</button>
           <button onClick={() => doDistribute('y')} disabled={sel.length < 3} title={sel.length < 3 ? 'Sélectionner au moins 3 éléments' : ''}>Verticalement</button>
+          <span className="dim2">Grouper</span>
+          <button onClick={sectionFromSelection}>Créer une section</button>
           <span className="selbar-end"><button onClick={() => removeItems(sel)}>Retirer</button></span>
         </div>
       ) : (
@@ -598,6 +638,9 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
         bottom={[
           { id: 'multi', label: 'Plusieurs', glyph: glyphs.multi, pressed: multi, className: 'touch-only',
             onClick: () => { setMulti(!multi); if (multi) setSel([]); }, title: 'Sélection multiple' },
+          ...(chatOn ? [{ id: 'chat', label: 'Discussion', glyph: glyphs.chat, pressed: chat !== 'closed', badge: unread,
+            onClick: () => setChat(chat === 'open' ? 'closed' : 'open'),
+            title: 'Discuter du board avec vos collaborateurs et le client' }] : []),
           { id: 'grid', label: 'Grille', glyph: glyphs.grid, pressed: grid, onClick: () => setGrid(!grid),
             title: 'Les éléments s’accrochent à la grille. Alt pendant le déplacement : pas d’aimant.' },
         ]}
@@ -612,7 +655,16 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
           return true;
         }} />
       <div className="stage-wrap">
-      {sharing && <SharePanel board={board} onChange={onChange} onClose={() => setSharing(false)} />}
+      {sharing && <SharePanel board={board} onChange={onChange} onClose={() => setSharing(false)}
+        onChat={() => { setSharing(false); setChat('open'); }} />}
+      {chatOn && <ChatWindow open={chat} onOpen={setChat} onClose={() => setChat('closed')}
+        title={board.name || 'Sans titre'}
+        subtitle={participants(board)}
+        msgs={msgs} reload={reloadChat} isMine={isMine}
+        send={(body) => ownerReply(board.id, body)}
+        call={(announce) => boardCall(board.id, announce)}
+        plan={(start, minutes, note) => boardMeeting(board.id, start, minutes, note)}
+        cancelMeeting={(id) => cancelBoardMeeting(board.id, id)} />}
       <div ref={stage} className="stage"
         onPointerDown={(e) => {
           const t = e.target as HTMLElement;
@@ -739,4 +791,39 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
       </div>
     </div>
   );
+}
+
+/** « Vous, Léa et le client » : who reads this board's discussion. */
+function participants(b: Board) {
+  const people = [b.role === 'editor' ? (b.ownerName ?? 'Studio') : 'Vous',
+    ...(b.members ?? []).map((m) => m.name ?? m.email.split('@')[0])];
+  if (b.role === 'editor') people.unshift('Vous');
+  const who = [...new Set(people)];
+  if (b.shareToken && b.shareMode === 'comment') who.push('le client');
+  return who.length > 1 ? who.slice(0, -1).join(', ') + ' et ' + who[who.length - 1] : 'Discussion du board';
+}
+
+/** « Shooting le 12 janv. 2027 »: click to pick the day, empty to remove it. */
+function ShootDate({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
+  const [editing, setEditing] = useState(false);
+  if (editing) {
+    return (
+      <input type="date" className="shoot-date label" aria-label="Date du shooting" autoFocus defaultValue={value ?? ''}
+        onChange={(e) => onChange(e.target.value || null)}
+        onBlur={() => setEditing(false)}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') setEditing(false); }} />
+    );
+  }
+  return (
+    <button className="shoot-date label" onClick={() => setEditing(true)} title="Date du shooting">
+      {value ? 'Shooting le ' + shootLabel(value) : '+ Date du shooting'}
+    </button>
+  );
+}
+
+
+/** « le 8 janv. à 14 h 00 » */
+function meetLabel(iso: string) {
+  const d = new Date(iso);
+  return d.toLocaleDateString('fr-CA', { day: 'numeric', month: 'short' }) + ', ' + d.getHours() + ' h ' + String(d.getMinutes()).padStart(2, '0');
 }
