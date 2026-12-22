@@ -520,28 +520,30 @@ export default function BoardView({ board, onChange, onDelete, saved }: Props) {
   return (
     <div className="board">
       {shooting && <ShootMode board={board} onChange={onChange} onClose={() => setShooting(false)} />}
-      <header className="bar label">
-        <a href="#/">← Boards</a>
-        <span className="board-title">
-          <input className="name-input label" aria-label="Nom du board" value={board.name} placeholder="Sans titre"
-            size={Math.max(8, board.name.length + 1)}
-            onChange={(e) => onChange({ ...board, name: e.target.value })} />
+      <header className="board-head">
+        <div className="bar label">
+          <a href="#/">← Boards</a>
+          <span className="count">{contentCount(board.items)} éléments · {busy ? 'Import…' : saved ? 'Enregistré' : 'Enregistrement…'}</span>
+          <span className="gap board-zoom">
+            <button onClick={() => changeZoom(-1)} aria-label="Dézoomer">−</button>
+            <span className="zoom-pct">{Math.round(zoom * 100)}{'\u00a0'}%</span>
+            <button onClick={() => changeZoom(1)} aria-label="Zoomer">+</button>
+            <button onClick={fit} title="Tout voir">Ajuster</button>
+          </span>
+          <span className="end gap board-actions">
+            {board.role === 'editor'
+              ? <button onClick={() => { if (confirm(`Quitter ce board ? ${board.ownerName ?? 'Son propriétaire'} pourra vous réinviter.`)) onDelete(); }}>Quitter</button>
+              : <button onClick={() => { if (confirm('Supprimer ce board et ses photos ?')) onDelete(); }}>Supprimer</button>}
+            <button onClick={() => { document.documentElement.requestFullscreen?.().catch(() => {}); setShooting(true); }} title="Plein écran pour le shooting">Plateau</button>
+            <button onClick={() => setSharing(!sharing)} disabled={!online}
+              title={online ? '' : 'Le partage demande la version en ligne'}>Partager</button>
+          </span>
+        </div>
+        <BoardName value={board.name} onChange={(name) => onChange({ ...board, name })} />
+        <div className="board-dates">
           <ShootDate value={board.shootDate ?? null} onChange={(shootDate) => onChange({ ...board, shootDate })} />
-
-        </span>
-        <span className="count">{meeting && <><button className="shoot-date" onClick={() => setChat('open')} title="Voir dans la discussion">Rencontre {meetLabel(meeting.meeting_start!)}</button> · </>}{!meeting && <>{contentCount(board.items)} éléments · </>}{busy ? 'Import…' : saved ? 'Enregistré' : 'Enregistrement…'}</span>
-        <span className="end gap">
-          <button onClick={() => changeZoom(-1)} aria-label="Dézoomer">−</button>
-          <span className="zoom-pct">{Math.round(zoom * 100)}{'\u00a0'}%</span>
-          <button onClick={() => changeZoom(1)} aria-label="Zoomer">+</button>
-          <button onClick={fit} title="Tout voir">Ajuster</button>
-          {board.role === 'editor'
-            ? <button onClick={() => { if (confirm(`Quitter ce board ? ${board.ownerName ?? 'Son propriétaire'} pourra vous réinviter.`)) onDelete(); }}>Quitter</button>
-            : <button onClick={() => { if (confirm('Supprimer ce board et ses photos ?')) onDelete(); }}>Supprimer</button>}
-          <button onClick={() => { document.documentElement.requestFullscreen?.().catch(() => {}); setShooting(true); }} title="Plein écran pour le shooting">Plateau</button>
-          <button onClick={() => setSharing(!sharing)} disabled={!online}
-            title={online ? '' : 'Le partage demande la version en ligne'}>Partager</button>
-        </span>
+          {meeting && <button className="shoot-date label" onClick={() => setChat('open')} title="Voir dans la discussion">Rencontre {meetLabel(meeting.meeting_start!)}</button>}
+        </div>
       </header>
       <input ref={fileInput} type="file" accept="image/*" multiple hidden
         onChange={(e) => { const c = viewCenter(); addPhotos(Array.from(e.target.files ?? []), { x: c.x - 180, y: c.y - 120 }); e.target.value = ''; }} />
@@ -801,6 +803,17 @@ function participants(b: Board) {
   const who = [...new Set(people)];
   if (b.shareToken && b.shareMode === 'comment') who.push('le client');
   return who.length > 1 ? who.slice(0, -1).join(', ') + ' et ' + who[who.length - 1] : 'Discussion du board';
+}
+
+/** The board's name as the page title, editable in place. Long names wrap: the hidden copy (::after) sets the height. */
+function BoardName({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <h1 className="title accent board-name" data-value={value || 'Sans titre'}>
+      <textarea rows={1} aria-label="Nom du board" value={value} placeholder="Sans titre" spellCheck={false}
+        onChange={(e) => onChange(e.target.value.replace(/\s*\n\s*/g, ' '))}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.currentTarget.blur(); } }} />
+    </h1>
+  );
 }
 
 /** « Shooting le 12 janv. 2027 »: click to pick the day, empty to remove it. */

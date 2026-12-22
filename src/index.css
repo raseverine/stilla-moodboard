@@ -40,12 +40,19 @@ input, textarea { font: inherit; color: inherit; background: transparent; border
 
 /* Board */
 .board { height: 100%; display: flex; flex-direction: column; }
-.board > .bar { padding: 24px 40px 10px; }
-.board > .bar .count { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.name-input { width: 100%; padding: 0; }
-.board-title { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
-.board-title .name-input { width: auto; min-width: 0; max-width: 60%; color: var(--bronze); }
-.board-title .name-input::placeholder { color: var(--bronze); opacity: .6; }
+/* Same frame as the boards list and the client view: columns, hairline, large title. The canvas below keeps the full width. */
+.board-head { flex: none; width: 100%; max-width: 1440px; margin: 0 auto; padding: 24px 40px 8px; }
+.board-head .count { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-head .gap { white-space: nowrap; }
+.board-name { display: grid; margin: 14px 0 0; }
+.board-name::after { content: attr(data-value) ' '; visibility: hidden; }
+.board-name::after, .board-name textarea { grid-area: 1 / 1; min-width: 0; margin: 0; padding: 8px 0 0; font: inherit; letter-spacing: inherit; text-transform: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The 8px above leave room for accented capitals (É), which a textarea would clip. */
+.board-name textarea { width: 100%; height: 100%; resize: none; overflow: hidden; outline: none; }
+.board-name textarea::placeholder { color: inherit; opacity: .6; }
+.board-name textarea:focus-visible { outline: 0; box-shadow: 0 1px 0 var(--bronze); }
+.board-dates { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 6px; }
+.board-dates .shoot-date { font-size: 13px; line-height: 16px; letter-spacing: .08em; }
 .shoot-date { color: var(--bronze); white-space: nowrap; padding: 0; }
 .shoot-date:hover { text-decoration: underline; }
 input.shoot-date { border: 0; border-bottom: 1px solid var(--bronze); background: none; font: inherit; }
@@ -151,11 +158,11 @@ input.shoot-date { border: 0; border-bottom: 1px solid var(--bronze); background
   .title { font-size: 24px; line-height: 28px; margin: 16px 0 12px; }
   .thumbs { gap: 28px 12px; }
   .board { height: 100dvh; }
-  .board > .bar { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 12px 16px 8px; }
-  .board > .bar .board-title { flex: 1; min-width: 0; order: 1; }
-  .board > .bar > a { order: 0; }
-  .board > .bar .count { display: none; }
-  .board > .bar .end { order: 2; width: 100%; justify-content: space-between; gap: 10px; }
+  .board-head { padding: 12px 16px 10px; }
+  .board-head .bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 16px; }
+  .board-head .count { display: none; }
+  .board-head .board-actions { width: 100%; justify-content: space-between; }
+  .board-name { margin: 6px 0 0; }
   .toolbar { flex-wrap: nowrap; overflow-x: auto; gap: 22px; padding: 0 16px; min-height: 46px; font-size: 13px; line-height: 16px; letter-spacing: .05em; font-weight: 500; scrollbar-width: none; }
   .toolbar::-webkit-scrollbar { display: none; }
   .toolbar button { flex: none; min-height: 46px; }
@@ -203,11 +210,11 @@ input.shoot-date { border: 0; border-bottom: 1px solid var(--bronze); background
 }
 .guide { position: absolute; z-index: 9000; background: var(--ink); pointer-events: none; }
 .marquee { position: absolute; z-index: 9000; border: 1px solid var(--ink); background: rgba(28, 28, 30, .05); pointer-events: none; }
-.selbar { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; align-items: center; gap: 6px 18px; height: 41px; box-sizing: border-box; padding: 0 40px; border-bottom: 1px solid var(--line); }
+.selbar { flex: none; border-top: 1px solid var(--line); display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; align-items: center; gap: 6px 18px; height: 42px; box-sizing: border-box; padding: 0 max(40px, calc((100% - 1440px) / 2 + 40px)); border-bottom: 1px solid var(--line); }
 .selbar button { min-height: 32px; }
 .selbar button[aria-pressed='true'] { text-decoration: underline; }
 .selbar > * { flex: none; }
-.selbar-idle { background: transparent; }
+.selbar-idle { background: transparent; border-top-color: transparent; }
 .selbar-end { margin-left: auto; display: inline-flex; gap: 18px; }
 .toolbar button[aria-pressed='true'] { text-decoration: underline; }
 
